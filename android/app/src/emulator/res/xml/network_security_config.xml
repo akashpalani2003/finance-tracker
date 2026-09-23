@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "emulator" build type only: lets the Android emulator reach a scratch
+     tracker on the Mac at 10.0.2.2 over plain HTTP, for end-to-end testing
+     without the tailnet. Never install this build on the phone. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

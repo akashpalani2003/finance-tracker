@@ -1,0 +1,1379 @@
+:root {
+  --bg: #0f1117;
+  --panel: #171a21;
+  --panel-2: #1c2027;
+  --border: #2a2f3a;
+  --text: #e5e7eb;
+  --muted: #7b8494;
+  --accent: #4f8cff;
+  --green: #34d399;
+  --red: #f87171;
+  --amber: #f59e0b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+}
+
+.app {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 20px 80px;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.topbar h1 {
+  font-size: 22px;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.subtitle {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  /* Three controls now — month, Sync, Export — and they have to fit a 375px
+     phone. Without this the header pans the whole document sideways, which is
+     exactly how the tab bar broke. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+select,
+input,
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+select:focus,
+input:focus {
+  outline: 1px solid var(--accent);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---------- summary cards ---------- */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.card-label {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.card-value {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.credit {
+  color: var(--green);
+}
+
+.debit {
+  color: var(--red);
+}
+
+/* ---------- tabs ---------- */
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  /* Four tabs already measured 396px against 351px of phone, so the last one
+     was cut off and the whole page panned sideways to reach it. Scroll the bar
+     itself instead. Its own scrollbar is hidden: on a strip this short it would
+     take up more room than the tabs. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  /* Single-word labels make min-content width equal natural width, so these
+     could never shrink anyway — say so rather than leaving it to be rediscovered. */
+  flex-shrink: 0;
+}
+
+.tab.active {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+/* ---------- transactions ---------- */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.txn-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.txn-table th {
+  text-align: left;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.txn-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.txn-table tr:last-child td {
+  border-bottom: none;
+}
+
+.txn-table tr:hover td {
+  background: rgba(79, 140, 255, 0.04);
+}
+
+.right {
+  text-align: right;
+}
+
+.date-cell {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cp-cell {
+  font-weight: 600;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Statement-backed rows are the confirmed ones — give them the confident colour. */
+
+.amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.category-select {
+  min-width: 150px;
+}
+
+.category-select.empty {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.note-input {
+  width: 100%;
+  min-width: 140px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.note-input:hover,
+.note-input:focus {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.center {
+  text-align: center;
+  padding: 40px 0;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--muted);
+}
+
+.empty-state code {
+  background: var(--panel-2);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.strip-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+.review-form input,
+
+.save-btn {
+  background: var(--green);
+  border-color: var(--green);
+  color: #08130d;
+  font-weight: 700;
+}
+
+/* ---------- insights ---------- */
+.insights-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.chart-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.chart-card h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.top-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.top-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.top-list li:last-child {
+  border-bottom: none;
+}
+
+.rank {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.top-list .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-list .count {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.top-list .total {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 18px;
+  max-width: 90vw;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+
+.toast.ok {
+  border-color: var(--green);
+}
+
+.toast.error {
+  border-color: var(--red);
+}
+
+/* ---------- small screens (phone on same wifi) ---------- */
+
+/* ---------- add-transaction panel ---------- */
+.add-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.add-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.add-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* The sheet only closes on phones; on desktop the panel is always open. */
+.sheet-close {
+  display: none;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 20px;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chip {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip.recurring {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 130px;
+  flex: 1;
+}
+
+.field label,
+.field .label-text {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.field input,
+.field select {
+  min-height: 40px;
+  font-size: 15px;
+}
+
+.amount-field {
+  flex: 0 0 130px;
+}
+
+/* Wide enough that "Received" isn't truncated. */
+.type-field {
+  flex: 0 0 190px;
+  min-width: 190px;
+}
+
+.amount-input {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.note-field {
+  flex: 2 1 200px;
+}
+
+.toggle {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.toggle button {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  background: var(--panel-2);
+  color: var(--muted);
+  min-height: 40px;
+  padding: 0 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.toggle button.active.debit {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--red);
+}
+
+.toggle button.active.credit {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--green);
+}
+
+.add-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.add-actions .save-btn {
+  min-height: 40px;
+  padding: 0 20px;
+}
+
+.saved-flash {
+  font-size: 12px;
+  color: var(--green);
+}
+
+/* ---------- row actions ---------- */
+.icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 4px 8px;
+  line-height: 1;
+}
+
+.icon-btn.danger:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.actions-cell {
+  width: 44px;
+  text-align: right;
+}
+
+/* ---------- recurring templates ---------- */
+.recurring-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.recurring-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rec-label {
+  font-weight: 600;
+}
+
+.rec-meta {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.recurring-form {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+/* ---------- floating add button (phones) ---------- */
+.fab {
+  display: none;
+  position: fixed;
+  right: 18px;
+  bottom: 22px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-size: 28px;
+  line-height: 1;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+}
+
+/* ---------- phone layout ---------- */
+@media (max-width: 760px) {
+  .app {
+    padding: 16px 12px 96px;
+  }
+
+  .insights-grid,
+  .cards {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    align-items: flex-start;
+  }
+
+  .topbar h1 {
+    flex-wrap: wrap;
+    font-size: 19px;
+  }
+
+  /* The entry form becomes a bottom sheet opened by the floating +. */
+  .add-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    margin: 0;
+    border-radius: 16px 16px 0 0;
+    max-height: 88vh;
+    overflow-y: auto;
+    transform: translateY(101%);
+    transition: transform 0.22s ease-out;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  .add-panel.open {
+    transform: translateY(0);
+  }
+
+  .sheet-close {
+    display: block;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fab {
+    display: block;
+  }
+
+  .add-form .field,
+  .add-form .type-field {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .add-actions {
+    width: 100%;
+  }
+
+  .add-actions .save-btn {
+    flex: 1;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  /* Stacked cards instead of a table: every field stays visible and editable,
+     including the note, which is the whole point of annotating on a phone.
+     Each row becomes an explicit grid so date / amount / delete share the top
+     line regardless of their order in the markup. */
+  .txn-table,
+  .txn-table tbody,
+  .txn-table td {
+    display: block;
+  }
+
+  .txn-table thead {
+    display: none;
+  }
+
+  .txn-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    column-gap: 10px;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    background: var(--panel-2);
+  }
+
+  .txn-table td {
+    width: auto;
+    border-bottom: none;
+    padding: 4px 0;
+  }
+
+  .txn-table tr:hover td {
+    background: transparent;
+  }
+
+  .txn-table td.date-cell {
+    grid-area: 1 / 1;
+  }
+
+  .txn-table td.amount {
+    grid-area: 1 / 2;
+    text-align: right;
+    font-size: 16px;
+  }
+
+  .txn-table td.actions-cell {
+    grid-area: 1 / 3;
+    width: auto;
+  }
+
+  .txn-table td.cp-cell {
+    grid-area: 2 / 1 / auto / span 3;
+    max-width: none;
+    white-space: normal;
+    font-size: 15px;
+  }
+
+  .txn-table td[data-label="Category"] {
+    grid-area: 3 / 1 / auto / span 3;
+  }
+
+  .txn-table td[data-label="Note"] {
+    grid-area: 4 / 1 / auto / span 3;
+  }
+
+  /* Label the editable fields, since the header row is gone. */
+  .txn-table td[data-label="Category"]::before,
+  .txn-table td[data-label="Note"]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+
+  .category-select,
+  .note-input,
+  .field input,
+  .field select,
+  .toggle button {
+    width: 100%;
+    min-height: 44px;
+    font-size: 16px;   /* keeps mobile browsers from zooming on focus */
+  }
+
+  .note-input {
+    background: var(--panel);
+    border-color: var(--border);
+  }
+
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .recurring-list li {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- offline banner and queued entries ---------- */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--amber);
+  background: rgba(245, 158, 11, 0.08);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.offline-banner.syncing {
+  border-color: var(--accent);
+  background: rgba(79, 140, 255, 0.08);
+}
+
+.offline-text {
+  flex: 1;
+  min-width: 200px;
+}
+
+.retry-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.card-pending {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--amber);
+}
+
+/* The Splitwise ledger: the rows that explain the position, ending on it. */
+.ledger-table .effect-line {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+/* The figure copied out of the Splitwise app — where the running total starts,
+   so it reads as the opening line of a statement rather than a transaction. */
+.opening-row {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.opening-row td {
+  border-bottom: 1px solid var(--border);
+}
+
+.ledger-subhead {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* What each investment type is worth against what went into it. Sits under the
+   pie in the same card, because the pie shows cost and this shows outcome. */
+.value-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.value-table th {
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.value-table th.right,
+.value-table td.right {
+  text-align: right;
+}
+
+.value-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.value-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* The as-of date and the percentage — secondary to the figure above them. */
+.valued-at {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+/* The recurring template currently loaded into the form below. */
+.editing-row {
+  background: rgba(79, 140, 255, 0.08);
+  border-radius: 8px;
+}
+
+/* Phone: the value table restacks as cards, same trick as the txn table. */
+@media (max-width: 620px) {
+  .value-table thead {
+    display: none;
+  }
+
+  .value-table,
+  .value-table tbody,
+  .value-table tr,
+  .value-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .value-table tr {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    margin-bottom: 8px;
+  }
+
+  .value-table td {
+    border-bottom: none;
+    padding: 3px 0;
+    text-align: right;
+  }
+
+  .value-table td::before {
+    content: attr(data-label);
+    float: left;
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* Rows imported from a bank SMS the parser couldn't read confidently. They are
+   excluded from every card and chart until confirmed, so they have to look
+   unlike rows that count — amber, matching the offline banner's "not settled
+   yet" language rather than the red used for errors. */
+.review-banner {
+  /* Holds the explanation and Accept all side by side, wrapping on a phone —
+     same shape as the offline banner's Retry now. */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--amber);
+  background: rgba(245, 158, 11, 0.08);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.review-row {
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.review-pill,
+.source-pill {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.review-pill {
+  color: var(--amber);
+  border: 1px solid var(--amber);
+}
+
+/* Provenance only — this row counts like any other, so it stays quiet. */
+.source-pill {
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* The message itself, for a row whose merchant and amount may both be blank. */
+.raw-sms {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.icon-btn.confirm {
+  color: var(--green);
+}
+
+.pending-row {
+  opacity: 0.85;
+}
+
+.pending-pill {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+@media (max-width: 760px) {
+  .retry-btn {
+    min-height: 44px;
+    width: 100%;
+  }
+}
+
+/* ---------- balance & investment cards ---------- */
+.carry-cards {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.month-cards {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.balance-card {
+  position: relative;
+}
+
+.card-value.invested {
+  color: var(--accent);
+}
+
+/* Cards used to carry one link each; Splitwise now has update and sync now. */
+.card-links {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.link-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: underline;
+  padding: 2px 0;
+}
+
+.link-btn:hover {
+  color: var(--accent);
+}
+
+/* A sync in flight: still legible, but plainly not pressable again. */
+.link-btn:disabled,
+.export-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.set-balance-btn {
+  background: var(--panel-2);
+  border: 1px dashed var(--border);
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 40px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.chart-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .carry-cards,
+  .month-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .set-balance-btn,
+  .link-btn {
+    min-height: 44px;
+  }
+}
+
+/* ---------- splitwise / net balance / export ---------- */
+.headline-card {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, rgba(79, 140, 255, 0.08), transparent);
+}
+
+.card-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.card-value.muted-value {
+  color: var(--muted);
+}
+
+.export-btn {
+  display: inline-flex;
+  align-items: center;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  padding: 7px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.export-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .export-btn {
+    min-height: 44px;
+  }
+}
+
+/* ---------- splitting a transaction ---------- */
+
+/* Takes the full row: the readout underneath needs the width to stay on one
+   line, and a checkbox sitting in the flex run of inputs reads as an oddity. */
+.split-field {
+  flex: 1 0 100%;
+  min-width: 100%;
+  gap: 8px;
+}
+
+.split-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.split-check input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.split-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.split-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.split-input label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.split-input input {
+  width: 110px;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Five of them, so they wrap rather than push the row sideways on a phone. */
+.split-fractions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.split-fraction {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  min-width: 38px;
+  min-height: 36px;
+  font-size: 16px;
+}
+
+.split-fraction:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.split-fraction:disabled {
+  opacity: 0.4;
+}
+
+/* Sits under a field to explain behaviour that isn't visible in the value. */
+.field-note {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--amber);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Says what the entry will actually do, so the direction of a split is never
+   something to work out in your head. */
+.split-readout {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.split-readout .credit {
+  color: var(--green);
+}
+
+.split-readout .debit {
+  color: var(--red);
+}
+
+/* The share of a split row, under the amount that actually moved. */
+.share-line {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The specific fund or stock, under the merchant. */
+.instrument-line {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- YuLife ---------- */
+
+.yulife .cards {
+  margin-bottom: 16px;
+}
+
+.yulife .strip-hint {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .split-body {
+    gap: 8px;
+  }
+
+  .split-input {
+    flex: 1 1 100%;
+  }
+
+  .split-input input {
+    flex: 1;
+    width: auto;
+  }
+}
+
+/* ---------- naming a new category ---------- */
+
+/* Replaces the select in place while you type, so the row doesn't jump. */
+.category-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 150px;
+}
+
+.category-new-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border-color: var(--accent);
+}
+
+.category-new-cancel {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 4px 6px;
+  flex: none;
+}
+
+.category-new-cancel:hover {
+  color: var(--text);
+}
+
+/* ---------- editing a transaction ---------- */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 49;
+}
+
+.icon-btn.edit {
+  color: var(--muted);
+}
+
+.icon-btn.edit:hover {
+  color: var(--accent);
+}
+
+/* On phones the panel is already a bottom sheet, so editing needs nothing extra.
+   On desktop it sits above the list, where quietly repopulating it while you're
+   looking at row 20 would be easy to miss — so an edit becomes a real dialog. */
+@media (min-width: 761px) {
+  .add-panel.editing {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(720px, calc(100vw - 48px));
+    max-height: 86vh;
+    overflow-y: auto;
+    z-index: 50;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  }
+
+  /* The sheet's close button is phone-only by default; an edit dialog needs it. */
+  .add-panel.editing .sheet-close {
+    display: block;
+  }
+}
+
+
+/* The Splitwise ledger shares .txn-table's desktop styling but not its phone
+   layout: that one is a three-area grid keyed to the transaction table's own
+   columns, so the ledger's extra ones (paid, share, position after) have no
+   area and land wherever auto-placement drops them. Label-led rows instead,
+   the same shape .value-table uses. Must sit after the .txn-table rules and
+   match their 760px breakpoint to win. */
+@media (max-width: 760px) {
+  .txn-table.ledger-table tr {
+    display: block;
+    padding: 10px 12px;
+  }
+
+  .txn-table.ledger-table td {
+    display: block;
+    text-align: right;
+    padding: 3px 0;
+  }
+
+  .txn-table.ledger-table td::before {
+    content: attr(data-label);
+    float: left;
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .txn-table.ledger-table td.actions-cell::before {
+    content: none;
+  }
+
+  .txn-table.ledger-table td.cp-cell {
+    font-weight: 600;
+  }
+}
+
+/* Status of the import from the group Splitwise app, under the position cards.
+   A line rather than a fourth card: .cards is a three-column grid and a lone
+   card on a second row reads as something missing. */
+.sync-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: -8px 0 14px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.sync-line .link-btn {
+  flex-shrink: 0;
+}

@@ -1,0 +1,26 @@
+{
+  "_comment": "Copy this to data/config.json and fill in what you need. Every key is optional: a missing file, a missing key or an unreadable one falls back to the defaults in backend/config.py, so the dashboard runs with no config at all. See the Configuration reference in README.md.",
+
+  "sms_ingest_mode": "capture",
+  "sms_ingest_token": "",
+  "sms_senders": ["CANBNK", "Canara Bank"],
+  "sms_review_all": true,
+
+  "splitwise_api_url": "",
+  "splitwise_user": "",
+  "splitwise_sync_mode": "off",
+  "splitwise_sync_at": "21:00",
+  "splitwise_review_all": false,
+  "splitwise_since": null,
+  "splitwise_currency": "₹",
+
+  "pinned_merchants": ["SWIGGY", "UBER INDIA", "SWIGGY INSTAMART", "BLINKIT", "BIGBASKET"],
+  "investment_categories": ["Investments", "PF", "Mutual Funds", "Stocks", "NPS", "Fixed Deposit"],
+  "yulife_categories": ["YuLife"],
+  "at_source_categories": ["PF"],
+  "settlement_categories": ["Splitwise"],
+
+  "gmail_query": "label:bank-alerts",
+  "sms_subject_marker": "[BANKSMS]",
+  "statement_pdf_password": null
+}

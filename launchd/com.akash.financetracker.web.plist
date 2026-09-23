@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.akash.financetracker.web</string>
+    <!-- Keeps the dashboard up so the phone can reach it any time the Mac is
+         awake, without having to run ./run.sh by hand. Binds to localhost;
+         Tailscale is what carries it to the phone.
+
+         NOT INSTALLABLE while the project lives in ~/Desktop: macOS TCC blocks
+         background agents from reading Desktop/Documents/Downloads, so this
+         fails with "Operation not permitted" on .venv/pyvenv.cfg before Python
+         starts. Verified by probe. Move the project somewhere unprotected (and
+         recreate the venv, which stores absolute paths) before using this. -->
+    <!-- Replace /ABSOLUTE/PATH/TO with the real checkout path before
+         loading this; launchd does not expand ~ or $HOME here. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/ABSOLUTE/PATH/TO/Finance_Tracker/.venv/bin/uvicorn</string>
+        <string>backend.app:app</string>
+        <string>--host</string>
+        <string>127.0.0.1</string>
+        <string>--port</string>
+        <string>8000</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker/data/logs/web.log</string>
+    <key>StandardErrorPath</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker/data/logs/web.err.log</string>
+</dict>
+</plist>

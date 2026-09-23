@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.akash.financetracker.sync</string>
+    <!-- Replace /ABSOLUTE/PATH/TO with the real checkout path before
+         loading this; launchd does not expand ~ or $HOME here. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/ABSOLUTE/PATH/TO/Finance_Tracker/.venv/bin/python</string>
+        <string>-m</string>
+        <string>backend.run_sync</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker</string>
+    <!-- Once a day at 21:00, just before the evening annotation session. The
+         dashboard also syncs itself when opened after a quiet spell, and the
+         Sync now button covers everything else. If the Mac was asleep at 21:00,
+         launchd runs the job on wake; Gmail queues messages either way, so
+         nothing is lost by syncing infrequently. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>21</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker/data/logs/sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/ABSOLUTE/PATH/TO/Finance_Tracker/data/logs/sync.err.log</string>
+</dict>
+</plist>

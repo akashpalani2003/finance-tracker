@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only. The tracker is reached at its tailscale serve address, which has a
+     real Let's Encrypt certificate, so there is never a reason to send bank SMS
+     in the clear. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

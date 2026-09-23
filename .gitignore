@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+
+# Private data — never commit.
+# The whole directory, deliberately: this used to list individual filenames
+# (data/config.json, data/finance.db, ...) and every *.backup-* sibling slipped
+# through — including a config backup holding a live API token.
+data/
+
+.DS_Store
+.env
+*.pem
+*.key
+*.jks
+*.keystore
