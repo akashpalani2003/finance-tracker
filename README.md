@@ -269,7 +269,9 @@ category is used immediately and joins the list for next time, and — like any 
 sticks to that merchant, so the next entry for them is tagged automatically.
 
 **Editing.** Category and note are editable inline on any row — that's the evening habit:
-scan the day's entries and write what each one was for.
+scan the day's entries and write what each one was for. On a row still waiting for your ✓,
+the **merchant** is editable in place too, since that's the field an import most often gets
+wrong.
 
 For anything else, **✎** opens the row in the entry form with everything filled in: amount,
 date, merchant, the split and its share, the fund name. Change what's wrong and press
@@ -730,6 +732,14 @@ text of each row, so you can see what the message actually said. **✓** confirm
 starts counting; **✎** opens it in the entry form, and saving a correction confirms it too;
 **✕** deletes it. Until you do one of those, the row changes none of your figures — which is
 what makes it safe to let the parser guess.
+
+**Fix the merchant before you accept it.** While a row is in the strip its merchant is an
+editable field, like the category and note beside it: type over what the bank called the
+shop and press Enter. Banks name a payment provider or the shop's owner rather than the shop
+itself — the same mismatch described above — and a row named the way you'd type it
+matches your other rows, your chips and your rules. If the row has no category yet, renaming
+it to a merchant you've tagged before tags it on the spot. Once you've accepted a row, **✎**
+is the way in, as it is for the amount and the date.
 
 **Categories come free.** A merchant you've already tagged is tagged again automatically, the
 same sticky-category rule that applies to typing — so a forwarded SWIGGY message arrives

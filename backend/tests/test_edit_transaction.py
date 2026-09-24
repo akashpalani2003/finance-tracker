@@ -179,3 +179,62 @@ def test_api_rejects_a_bad_edit(client):
 
 def test_api_edit_of_a_missing_row_is_404(client):
     assert client.patch("/api/transactions/9999", json={"amount": 1.0}).status_code == 404
+
+
+# --- correcting the merchant of a row that's being reviewed -------------------
+
+def test_renaming_the_merchant_lets_a_known_rule_tag_it(client):
+    """Bank messages name the payment provider or the shop's owner rather than the
+    shop. Correcting that before ✓ should tag the row the way typing that shop's
+    name would have."""
+    conn = db.get_conn()
+    try:
+        db.upsert_rule(conn, "THE BISTRO", "Food & Dining")
+        row = db.insert_transaction(conn, {
+            "txn_date": "2026-09-07", "amount": 100.0, "direction": "debit",
+            "counterparty": "ANAND KUMAR", "raw_text": "…", "source": "sms",
+            "dedupe_hash": "sms:rename-me", "needs_review": True})
+        assert row
+        txn_id = conn.execute("SELECT id FROM transactions").fetchone()["id"]
+    finally:
+        conn.close()
+
+    updated = client.patch(f"/api/transactions/{txn_id}",
+                           json={"counterparty": "THE BISTRO"}).json()
+
+    assert updated["counterparty"] == "THE BISTRO"
+    assert updated["category"] == "Food & Dining"
+
+
+def test_renaming_the_merchant_never_overwrites_a_category_you_chose(client):
+    conn = db.get_conn()
+    try:
+        db.upsert_rule(conn, "THE BISTRO", "Food & Dining")
+        db.insert_transaction(conn, {
+            "txn_date": "2026-09-07", "amount": 100.0, "direction": "debit",
+            "counterparty": "ANAND KUMAR", "category": "Gift/Generosity",
+            "raw_text": "…", "source": "sms", "dedupe_hash": "sms:keep-mine"})
+        txn_id = conn.execute("SELECT id FROM transactions").fetchone()["id"]
+    finally:
+        conn.close()
+
+    updated = client.patch(f"/api/transactions/{txn_id}",
+                           json={"counterparty": "THE BISTRO"}).json()
+
+    assert updated["category"] == "Gift/Generosity"
+
+
+def test_clearing_the_merchant_is_allowed(client):
+    """The field is empty on a message that named no payee at all."""
+    conn = db.get_conn()
+    try:
+        db.insert_transaction(conn, {
+            "txn_date": "2026-09-07", "amount": 100.0, "direction": "debit",
+            "counterparty": "TYPO", "raw_text": "…", "source": "sms",
+            "dedupe_hash": "sms:clear-me", "needs_review": True})
+        txn_id = conn.execute("SELECT id FROM transactions").fetchone()["id"]
+    finally:
+        conn.close()
+
+    assert client.patch(f"/api/transactions/{txn_id}",
+                        json={"counterparty": None}).json()["counterparty"] is None
