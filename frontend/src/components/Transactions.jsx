@@ -6,28 +6,64 @@ import CategoryField from "./CategoryField.jsx";
 // pill so a row's origin is visible without implying anything is wrong with it.
 const IMPORTED = new Set(["sms", "splitwise"]);
 
-/** Inline note field. Exported because the Splitwise ledger shows notes too, and
- *  a second copy would be a second place to forget the effect below. */
-export function NoteInput({ txn, onUpdate }) {
-  const [draft, setDraft] = useState(txn.note ?? "");
+/** One editable cell: shows `value`, saves on Enter or when you tab away.
+ *
+ *  Shared rather than copied, because of the effect below — useState only seeds
+ *  on mount, and a row keeps its instance across refreshes, so without it a
+ *  value changed elsewhere (the edit form, an import) keeps showing the old text
+ *  until the page is reloaded.
+ */
+function InlineText({ value, className, placeholder, ariaLabel, onSave }) {
+  const [draft, setDraft] = useState(value ?? "");
 
-  // useState only seeds on mount, and the row keeps its instance across
-  // refreshes — so without this, a note changed through the edit form would
-  // stay showing the old text until the page was reloaded.
   useEffect(() => {
-    setDraft(txn.note ?? "");
-  }, [txn.note]);
+    setDraft(value ?? "");
+  }, [value]);
 
   return (
     <input
-      className="note-input"
-      placeholder="what was this?"
+      className={className}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
-        if (draft !== (txn.note ?? "")) onUpdate(txn.id, { note: draft });
+        if (draft !== (value ?? "")) onSave(draft);
       }}
       onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+    />
+  );
+}
+
+/** Inline note field. Exported because the Splitwise ledger shows notes too, and
+ *  a second copy would be a second place to forget the effect above. */
+export function NoteInput({ txn, onUpdate }) {
+  return (
+    <InlineText
+      value={txn.note}
+      className="note-input"
+      placeholder="what was this?"
+      ariaLabel="Note"
+      onSave={(note) => onUpdate(txn.id, { note })}
+    />
+  );
+}
+
+/** The merchant, editable while a row is still being reviewed.
+ *
+ *  The bank writes payee names for its own purposes — cut to 12 characters, or
+ *  naming the shop's payment provider or its owner rather than the shop. Being
+ *  able to correct that here, before ✓, is what makes the row match everything
+ *  else and lets its category stick to a name you recognise.
+ */
+export function MerchantInput({ txn, onUpdate }) {
+  return (
+    <InlineText
+      value={txn.counterparty}
+      className="merchant-input"
+      placeholder="who was it?"
+      ariaLabel="Merchant"
+      onSave={(counterparty) => onUpdate(txn.id, { counterparty: counterparty.trim() || null })}
     />
   );
 }
@@ -167,7 +203,13 @@ export default function Transactions({
                 {formatDay(t.txn_date)}
               </td>
               <td className="cp-cell" data-label="Merchant">
-                {t.counterparty ?? <span className="muted">unknown</span>}
+                {/* Editable while it's being reviewed, plain text once accepted —
+                    then ✎ is the way in, as it is for the amount and the date. */}
+                {inReview ? (
+                  <MerchantInput txn={t} onUpdate={onUpdate} />
+                ) : (
+                  t.counterparty ?? <span className="muted">unknown</span>
+                )}
                 {inReview && <span className="review-pill">check</span>}
                 {/* Provenance: this row came from somewhere other than your
                     own typing — the bank's SMS, or the group Splitwise app. */}

@@ -242,6 +242,23 @@ button:disabled {
   border-color: var(--border);
 }
 
+/* The merchant of a row still under review. Reads as the text it replaces until
+   you go near it, so a review row doesn't look like a form. */
+.merchant-input {
+  width: 100%;
+  min-width: 120px;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+
+.merchant-input:hover,
+.merchant-input:focus {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
 .muted {
   color: var(--muted);
 }
@@ -730,6 +747,7 @@ button:disabled {
 
   .category-select,
   .note-input,
+  .merchant-input,
   .field input,
   .field select,
   .toggle button {
@@ -738,7 +756,8 @@ button:disabled {
     font-size: 16px;   /* keeps mobile browsers from zooming on focus */
   }
 
-  .note-input {
+  .note-input,
+  .merchant-input {
     background: var(--panel);
     border-color: var(--border);
   }

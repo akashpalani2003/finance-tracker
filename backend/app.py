@@ -311,6 +311,12 @@ def patch_transaction(txn_id: int, body: TxnUpdate):
         if body.remember and body.category and updated.get("counterparty"):
             db.upsert_rule(conn, updated["counterparty"], body.category)
             db.apply_rules(conn)
+        # Renaming the merchant of a row that has no category yet — correcting
+        # what a bank message called a shop, before accepting it — lets the
+        # sticky rules do their job, exactly as they do for a typed entry.
+        elif "counterparty" in fields and not updated.get("category"):
+            db.apply_rules(conn)
+            updated = db.update_transaction(conn, txn_id, {}) or updated
         return updated
     finally:
         conn.close()
