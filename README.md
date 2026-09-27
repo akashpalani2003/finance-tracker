@@ -512,10 +512,9 @@ them can lose one. It runs:
 
 - **the moment an SMS arrives** from a bank sender (`CANBNK`, whatever the `AD-`/`JD-`
   prefix), trying for a few seconds to deliver it straight away;
-- **the moment Messages shows a notification**, for chat messages, which send no SMS signal
-  of their own — this needs *Notification access* (see the checklist below);
-- **every 15 minutes** after that, which is Android's minimum — so whatever queued while
-  the Mac slept goes across within a quarter of an hour of it waking;
+- **every 15 minutes**, which is Android's minimum — this is what picks up the bank's chat
+  messages, which send no SMS signal of their own, and whatever queued while the Mac slept
+  goes across within a quarter of an hour of it waking;
 - whenever you press **Send now**, or open the app.
 
 **Sending the same message twice never creates two rows** — the Mac recognises a message it
@@ -538,10 +537,12 @@ exactly the SMS wording, so the same parser reads them.
 
 - **They have a bookmark of their own**, which started when the update that added them was
   installed (22 September 2026): only chat messages from then on come in, as with SMS.
-- **Notification access is what makes them instant.** A chat message sends no SMS signal, so
-  the relay uses Messages' notification as a doorbell — it looks only at *which app* posted,
-  never at the text — then reads the message from the store. Without notification access
-  they still go across, at the next 15-minute check.
+- **They go across at the 15-minute check**, not the moment they arrive: a chat message sends
+  no SMS signal to wake the relay. (A bank SMS arriving, opening the app, or **Send now** also
+  picks them up.) Version 1.1 made them instant by waking on every Google Messages
+  notification; that kept the relay loaded all day and read the message store on every
+  personal chat too, which isn't worth it for a tracker you annotate in the evening. It was
+  removed in September 2026 — updating the app switches notification access off by itself.
 - **A one-off catch-up** of chat messages since a date, without re-sending any SMS, is run from
   the Mac with the phone plugged in:
 
@@ -617,8 +618,6 @@ you use the `HOST=0.0.0.0` fallback.
 - **Stop battery optimisation**, and in **App info** turn on **Auto-launch** / allow
   background activity. OnePlus phones stop background apps aggressively; without these the
   relay only runs when you open it.
-- **Notification access** — makes Canara's chat messages go across the moment they arrive.
-  Without it they wait for the 15-minute check.
 - Open **Recents** and lock SMS Relay there, so a "clear all" doesn't close it.
 - In Android's **Settings → Connection & sharing → VPN → ⚙ next to Tailscale**, turn on
   **Always-on VPN** so the Mac's address is reachable whenever the phone has signal. Leave
@@ -650,10 +649,12 @@ bank balance, so the tracker couldn't tell them apart.
   anything but a bank message it stops at once, and for a bank message it does one inbox
   lookup and one small upload. The 15-minute check is a local lookup that uses no network
   unless something is waiting, and Android bundles those checks while the phone is idle.
-- **Notification access is the one part that stays loaded**, because Android keeps a
-  notification listener in memory. It glances at each notification's app name and returns
-  unless it's Messages. Turning access off removes it, at the cost of chat messages waiting
-  for the 15-minute check.
+- **Nothing stays loaded.** Between an SMS, the 15-minute check and you opening it, Android is
+  free to unload the relay. (Version 1.1's notification listener kept it resident — about
+  21 MB, all day — for instant chat messages; measured on the phone in September 2026 it cost
+  about 30 s of CPU and 1 mAh over 17 hours, so it wasn't a drain, just always there.)
+- **Its screen is cheap too.** While open it redraws every 10 seconds from what it already
+  knows, and counts what's waiting only when you open it or press **Send now**.
 - **Tailscale** keeps a light encrypted connection open. WireGuard, underneath, is efficient,
   so the drain is usually small — it's the number to watch in **Settings → Battery → Battery
   usage**. Only your Mac's traffic goes through it; everything else goes direct. Android
@@ -1080,9 +1081,8 @@ shell exported a `HOST` that isn't an address — conda's `(base)` environment s
 **Bank payments aren't showing up.** Open **SMS Relay** and read its status — it counts
 waiting bank SMS and chat messages separately: *Can't reach the Mac* (is it awake, is
 `./run.sh` running, is Tailscale on on both?), *the Mac rejected the token* (run
-`./scripts/pair_phone.sh` again), *SMS import is off*. If only the *Canara Bank ✓* chat
-messages are slow, check that SMS Relay still has **Notification access**. Opening the app sends
-anything waiting. Remember that payments made other than by UPI often get no SMS at all —
+`./scripts/pair_phone.sh` again), *SMS import is off*. *Canara Bank ✓* chat messages
+arrive at the 15-minute check rather than instantly — opening the app sends anything waiting. Remember that payments made other than by UPI often get no SMS at all —
 see [What the bank does and doesn't text](#what-the-bank-does-and-doesnt-text).
 
 **`pair_phone.sh` says no phone is connected, or the phone never asks to allow USB
@@ -1255,8 +1255,6 @@ android/          SMS Relay, the phone app that sends bank SMS to the Mac:
   Relay.kt          the drain: SMS after one cursor, chat messages after another
   Receivers.kt      new SMS → deliver now; boot/update → make sure the job exists
   Jobs.kt           the 15-minute safety net and the history backfill
-  PaymentNotificationListener.kt  a doorbell: Messages posted, so check for chat
-                    messages (keeps its old name — renaming revokes notification access)
 launchd/          the (currently unusable) auto-start agent — see above
 data/             database, logs, config — gitignored
 ```

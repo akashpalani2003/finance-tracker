@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -24,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.text.DateFormat
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -40,12 +40,18 @@ class MainActivity : Activity() {
     private lateinit var tokenField: EditText
     private lateinit var sendersField: EditText
     private val handler = Handler(Looper.getMainLooper())
+    // Redraws from what's already known (prefs, the last count) — no inbox
+    // queries — so leaving the screen open costs next to nothing.
     private val ticker = object : Runnable {
         override fun run() {
             render()
-            handler.postDelayed(this, 2_000)
+            handler.postDelayed(this, 10_000)
         }
     }
+
+    /** "3 bank SMS, 0 bank chat messages" from the last count; empty until the first. */
+    @Volatile private var waiting = ""
+    private val counting = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,12 +69,18 @@ class MainActivity : Activity() {
         handler.post(ticker)
         // Opening the app is a catch-up in its own right, and it clears a problem
         // that has since been fixed — a permission granted in Settings, say.
-        thread { Relay.drain(this) }
+        catchUp()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        thread { Relay.drain(this) }
+        catchUp()
+    }
+
+    /** Send what's waiting, then count what's left. */
+    private fun catchUp() = thread {
+        Relay.drain(this)
+        recount()
     }
 
     override fun onPause() {
@@ -89,16 +101,13 @@ class MainActivity : Activity() {
             textSize = 24f
             setTypeface(typeface, Typeface.BOLD)
         })
-        column.addView(caption("Sends each Canara Bank SMS and chat message to your finance tracker as it " +
-            "arrives. If the Mac is asleep, messages wait on the phone and go across when it wakes."))
+        column.addView(caption("Sends each Canara Bank SMS to your finance tracker as it arrives, and the bank's " +
+            "chat messages within 15 minutes. If the Mac is asleep, messages wait on the phone and go across when it wakes."))
 
         setup = body().also { column.addView(it) }
         grantSms = button("Allow reading bank SMS") {
             requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS), 1)
         }.also { column.addView(it) }
-        column.addView(button("Notification access (makes Canara chat messages instant)") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
         column.addView(button("Stop battery optimisation") { askToIgnoreBatteryOptimisation() })
         column.addView(button("App info (restricted settings, auto-launch)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -107,7 +116,7 @@ class MainActivity : Activity() {
         column.addView(heading("Status"))
         status = body().also { column.addView(it) }
         column.addView(button("Send now") {
-            thread { Relay.drain(this) }
+            catchUp()
             toast("Sending…")
         })
         column.addView(button("Test connection") { testConnection() })
@@ -155,36 +164,42 @@ class MainActivity : Activity() {
             if (prefs.configured) "✓ Paired with ${prefs.url}" else "✗ Not paired — run scripts/pair_phone.sh on the Mac",
             if (smsGranted) "✓ Can read bank SMS"
             else "✗ Can't read SMS yet. If Android says \"Restricted setting\", open App info → ⋮ → Allow restricted settings first.",
-            if (notificationAccess()) "✓ Notification access on — Canara's chat messages go across instantly"
-            else "– Notification access off — Canara's chat messages wait for the 15-minute check",
             if (ignoringBatteryOptimisation()) "✓ Battery optimisation off"
             else "✗ Battery optimisation on — OxygenOS may stop the relay. Also turn on Auto-launch in App info.",
         ).joinToString("\n")
 
-        thread {
-            val (date, id) = prefs.cursor()
-            val waitingSms = if (smsGranted) runCatching {
-                Inbox.countAfter(this, date, id, prefs.senderList)
-            }.getOrDefault(0) else 0
-            val (chatDate, chatId) = prefs.chatCursor()
-            val waitingChats = if (smsGranted) runCatching {
-                Inbox.bankChatCountAfter(this, chatDate, chatId, prefs.senderList)
-            }.getOrDefault(0) else 0
-            val lines = mutableListOf(
-                "Last check: ${Relay.stamp(prefs.lastCheckAt)}",
-                "Delivered: ${prefs.deliveredCount} messages (last ${Relay.stamp(prefs.lastDeliveredAt)})",
-                "Waiting: $waitingSms bank SMS, $waitingChats bank chat messages",
-            )
-            if (prefs.lastError.isNotEmpty()) lines += "Problem (${Relay.stamp(prefs.lastErrorAt)}): ${prefs.lastError}"
-            if (prefs.backfillStatus.isNotEmpty()) lines += "History: ${prefs.backfillStatus}"
-            runOnUiThread { status.text = lines.joinToString("\n") }
-        }
+        val lines = mutableListOf(
+            "Last check: ${Relay.stamp(prefs.lastCheckAt)}",
+            "Delivered: ${prefs.deliveredCount} messages (last ${Relay.stamp(prefs.lastDeliveredAt)})",
+            "Waiting: ${waiting.ifEmpty { "counting…" }}",
+        )
+        if (prefs.lastError.isNotEmpty()) lines += "Problem (${Relay.stamp(prefs.lastErrorAt)}): ${prefs.lastError}"
+        if (prefs.backfillStatus.isNotEmpty()) lines += "History: ${prefs.backfillStatus}"
+        status.text = lines.joinToString("\n")
     }
 
-    private fun notificationAccess(): Boolean {
-        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
-        val me = ComponentName(this, PaymentNotificationListener::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    /**
+     * Counts what's waiting. These are content-provider queries, so they run off
+     * the main thread, one at a time, and only when something may have changed —
+     * on opening, after Send now, after a permission is granted — never on a
+     * timer.
+     */
+    private fun recount() {
+        if (!counting.compareAndSet(false, true)) return
+        try {
+            waiting = if (!Relay.hasSmsPermission(this)) "can't read SMS yet" else {
+                val (date, id) = prefs.cursor()
+                val sms = runCatching { Inbox.countAfter(this, date, id, prefs.senderList) }.getOrDefault(0)
+                val (chatDate, chatId) = prefs.chatCursor()
+                val (chats, more) = runCatching {
+                    Inbox.bankChatCountAfter(this, chatDate, chatId, prefs.senderList)
+                }.getOrDefault(0 to false)
+                "$sms bank SMS, $chats${if (more) "+" else ""} bank chat messages"
+            }
+        } finally {
+            counting.set(false)
+        }
+        runOnUiThread { render() }
     }
 
     private fun ignoringBatteryOptimisation() =

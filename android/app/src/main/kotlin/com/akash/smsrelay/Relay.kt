@@ -6,24 +6,26 @@ import android.content.pm.PackageManager
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.thread
 
 /**
  * Delivers what's waiting: bank SMS after the SMS cursor, then the bank's chat
  * (RCS) messages after the chat cursor.
  *
- * Everything that can trigger this — a new SMS, a Messages notification, a job,
- * a button — just calls [drain]. Only one runs at a time; a trigger that arrives
- * mid-run asks the running one to go round again rather than being dropped, since
- * whatever woke it may have arrived after that run looked.
+ * Everything that can trigger this — a new SMS, the 15-minute job, opening the
+ * app, a button — just calls [drain]. Only one runs at a time; a trigger that
+ * arrives mid-run asks the running one to go round again rather than being
+ * dropped, since whatever woke it may have arrived after that run looked.
+ *
+ * Chat messages have no trigger of their own. Version 1.1 woke on every
+ * Google Messages notification, which kept the app loaded all day and read the
+ * MMS store on every personal message too; for a tracker annotated in the
+ * evening, the 15-minute check is soon enough.
  */
 object Relay {
 
     private val lock = ReentrantLock()
     @Volatile private var again = false
-    private val waking = AtomicBoolean(false)
 
     fun hasSmsPermission(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
@@ -145,35 +147,6 @@ object Relay {
             }
         }
         return Stop(skipped)
-    }
-
-    /**
-     * Google Messages posted a notification — possibly a chat message from the
-     * bank, which sends no SMS broadcast to wake the relay the way an SMS does.
-     * Give the MMS store a few seconds to receive it, then deliver. Several
-     * notifications in a burst share one wake-up.
-     */
-    fun wakeForChat(context: Context) {
-        Jobs.sendSoon(context, delayMs = 15_000)        // in case this process is stopped mid-wait
-        if (!waking.compareAndSet(false, true)) return
-        val app = context.applicationContext
-        thread(name = "relay-chat") {
-            try {
-                val prefs = Prefs(app)
-                if (!prefs.configured || !hasSmsPermission(app)) return@thread
-                val (date, id) = prefs.chatCursor()
-                val waitUntil = System.currentTimeMillis() + 8_000
-                while (System.currentTimeMillis() < waitUntil &&
-                    Inbox.chatsAfter(app, date, id, limit = 1).isEmpty()) {
-                    Thread.sleep(500)
-                }
-                drain(app, deadline = System.currentTimeMillis() + 60_000)
-            } catch (e: Exception) {
-                // The job scheduled above tries again.
-            } finally {
-                waking.set(false)
-            }
-        }
     }
 
     /**

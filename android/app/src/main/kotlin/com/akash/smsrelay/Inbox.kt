@@ -108,10 +108,17 @@ object Inbox {
         return parts.joinToString("\n").trim()
     }
 
-    /** How many of the chat messages after the cursor are the bank's. Reads senders only. */
-    fun bankChatCountAfter(context: Context, cursorDateSec: Long, cursorId: Long, senders: List<String>): Int =
-        chatsAfter(context, cursorDateSec, cursorId, limit = 500)
-            .count { RelayRules.isBankSender(chatSender(context, it.id), senders) }
+    /**
+     * How many of the chat messages after the cursor are the bank's, looking at
+     * no more than [limit] of them — one sender lookup each, so this stays cheap
+     * however far behind the cursor is. The flag says the limit was reached.
+     * Reads senders only.
+     */
+    fun bankChatCountAfter(context: Context, cursorDateSec: Long, cursorId: Long, senders: List<String>,
+                           limit: Int = 100): Pair<Int, Boolean> {
+        val chats = chatsAfter(context, cursorDateSec, cursorId, limit)
+        return chats.count { RelayRules.isBankSender(chatSender(context, it.id), senders) } to (chats.size >= limit)
+    }
 
     private fun query(context: Context, where: String, args: Array<String>, limit: Int): List<Sms> {
         val out = ArrayList<Sms>()

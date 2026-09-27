@@ -62,15 +62,5 @@
             android:name=".RelayJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <service
-            android:name=".PaymentNotificationListener"
-            android:exported="false"
-            android:label="SMS Relay — new chat messages from the bank"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>

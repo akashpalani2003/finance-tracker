@@ -96,7 +96,6 @@ echo
 echo "On the phone, in SMS Relay:"
 echo "  1. Allow reading bank SMS. If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again."
 echo "  2. Stop battery optimisation, and in App info turn on Auto-launch / allow background activity."
-echo "  3. Notification access → SMS Relay, for the Google Pay capture."
-echo "  4. Test connection."
+echo "  3. Test connection."
 echo
 echo "If ./run.sh was started before this update, restart it so the Mac has the new routes."
