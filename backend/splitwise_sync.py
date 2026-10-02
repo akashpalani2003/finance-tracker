@@ -46,6 +46,7 @@ FLOOR_KEY = "splitwise_floor"
 LAST_SYNC_KEY = "splitwise_last_sync"
 LAST_ERROR_KEY = "splitwise_last_error"
 LAST_RESULT_KEY = "splitwise_last_result"
+LIVE_AT_KEY = "splitwise_live_at"
 
 EXPENSE_PREFIX = "splitwise:"
 SETTLEMENT_PREFIX = "splitwise-settle:"
@@ -355,6 +356,69 @@ def _remap(raw_text: Optional[str], me: int) -> Optional[Dict[str, Any]]:
 
 
 # --- eligibility ------------------------------------------------------------
+
+# --- the position the app itself reports -------------------------------------
+
+def live_position(fetcher: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+    """What you're owed (or owe) according to the group app, right now.
+
+    The app already works out every member's net balance — it's the figure its
+    own group screen prints — so this reads that rather than re-deriving it from
+    the expense list. Two derivations of one number drift apart; one of them
+    being ours and the other being the app's is exactly the drift this is meant
+    to end.
+
+    Positive = owed to you, matching the tracker's own sign convention.
+    """
+    base = config.splitwise_api_url()
+    if fetcher is None:
+        if not base:
+            raise LookupError("No Splitwise app is configured")
+        fetcher = lambda path: fetch(base, path)      # noqa: E731
+
+    me = resolve_user(fetcher("/users/"), config.splitwise_user())
+    if me is None:
+        raise LookupError(f"No user matching {config.splitwise_user()!r} in the app")
+
+    groups = fetcher("/groups/")
+    wanted = eligible_group_ids(groups, me, config.splitwise_currency())
+
+    total = 0.0
+    per_group = []
+    for group in groups:
+        if group.get("id") not in wanted:
+            continue
+        balances = (fetcher(f"/groups/{group['id']}/") or {}).get("net_balances") or {}
+        # The app's JSON keys are strings; its Python ones aren't
+        raw = balances.get(str(me), balances.get(me, 0.0)) or 0.0
+        balance = round(float(raw), 2)
+        total += balance
+        per_group.append({"id": group.get("id"), "name": group.get("name"), "balance": balance})
+
+    return {"me": me, "position": round(total, 2), "groups": per_group}
+
+
+def anchor_from_app(conn, fetcher: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+    """Take the app's figure and make it the tracker's anchored position.
+
+    Anchoring rather than only displaying it keeps one definition of "the
+    Splitwise position": the ledger, the net balance and the net-worth chart all
+    read `current_splitwise`, and a figure shown on the card alone would
+    disagree with every one of them.
+
+    Splits still awaiting a ✓ end up behind the new anchor, which here is right
+    rather than a loss — they're in the app's figure already, and this is the
+    app's figure.
+    """
+    live = live_position(fetcher)
+    before = db.current_splitwise(conn)
+    moved = abs(live["position"] - before) > 0.005
+    if moved:
+        db.set_splitwise(conn, live["position"])
+    db.set_state(conn, LIVE_AT_KEY, datetime.now().isoformat(timespec="seconds"))
+    return dict(live, previous=round(before, 2), anchored=moved,
+                splitwise=db.current_splitwise(conn))
+
 
 def scheduled_moment(now: datetime, at: str) -> datetime:
     """The most recent moment the daily import was supposed to run.
@@ -681,6 +745,14 @@ def sync(conn, fetcher: Optional[Callable[[str], Any]] = None,
         _flag_removed(conn, seen, me, result)
 
     if not dry_run:
+        # The app's own figure, now that its expenses are in. Best effort: an
+        # import that worked shouldn't be reported as failed because the balance
+        # call didn't.
+        try:
+            result["position"] = anchor_from_app(conn, fetcher)["splitwise"]
+        except Exception as exc:                      # noqa: BLE001
+            result["errors"].append(f"position: {exc}")
+
         db.set_state(conn, LAST_SYNC_KEY, datetime.now().isoformat(timespec="seconds"))
         db.set_state(conn, LAST_ERROR_KEY, "")
         db.set_state(conn, LAST_RESULT_KEY, json.dumps(
@@ -705,6 +777,7 @@ def status(conn) -> Dict[str, Any]:
         "since": config.splitwise_since(),
         "last_synced_at": db.get_state(conn, LAST_SYNC_KEY),
         "last_error": db.get_state(conn, LAST_ERROR_KEY) or None,
+        "live_at": db.get_state(conn, LIVE_AT_KEY) or None,
         "counts": counts,
     }
 

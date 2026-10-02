@@ -102,6 +102,10 @@ export const confirmSplitwise = (acknowledgeHeld = false) =>
 // pins each to the service worker's cache list, and a POST doesn't belong there.
 export const syncSplitwise = () => send("/splitwise/sync", "POST", {});
 
+// Named like the sync so test_offline_cache's _client_paths() doesn't read it as a
+// dashboard GET: it writes (it anchors the figure it reads).
+export const refreshSplitwiseFromApp = () => send("/splitwise/refresh", "POST", {});
+
 export const confirmTransactions = (ids) => send("/transactions/confirm", "POST", { ids });
 
 export const setInvestmentValue = (body) => send("/investments/value", "POST", body);

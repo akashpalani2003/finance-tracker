@@ -1094,6 +1094,11 @@ button:disabled {
   margin-top: 2px;
 }
 
+/* Where a card's figure came from, dimmer than the label it follows */
+.card-note {
+  opacity: 0.75;
+}
+
 .card-value.muted-value {
   color: var(--muted);
 }

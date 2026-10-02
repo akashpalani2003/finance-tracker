@@ -25,6 +25,8 @@ export default function App() {
   const [pending, setPending] = useState([]);
   const [offline, setOffline] = useState(null);   // { snapshotAt } when unreachable
   const [syncing, setSyncing] = useState(false);  // a Splitwise import is in flight
+  // Set when the figure on the card came from the group app itself
+  const [splitwiseFromApp, setSplitwiseFromApp] = useState(null);
   const [confirming, setConfirming] = useState(false);  // "still matches" in flight
 
   const showToast = (kind, text) => {
@@ -68,9 +70,26 @@ export default function App() {
     setPending(await api.listPending());
   }, [month]);
 
+  // The Splitwise app knows what everyone is owed, so the card shows its figure
+  // rather than one kept here by hand. Deliberately outside the loader above:
+  // it reaches past the Mac to the group app, so it must never hold up the
+  // dashboard or blank it when that app is unreachable — the anchored figure
+  // simply stays, which is what it was before this existed.
+  const readSplitwiseFromApp = useCallback(async () => {
+    try {
+      const result = await api.refreshSplitwiseFromApp();
+      setStats((current) => (current ? { ...current, splitwise: result.splitwise } : current));
+      setSplitwiseFromApp({ at: Date.now(), position: result.splitwise });
+    } catch (e) {
+      // Unreachable app, or none configured: keep the figure already on screen
+      setSplitwiseFromApp(null);
+    }
+  }, []);
+
   useEffect(() => {
     refresh();
-  }, [refresh]);
+    readSplitwiseFromApp();
+  }, [refresh, readSplitwiseFromApp]);
 
   const createTxn = async (body) => {
     try {
@@ -208,6 +227,9 @@ export default function App() {
     try {
       await api.setSplitwise({ amount: value });
       await refresh();
+      // Entered by hand on purpose, so don't go and ask the app again until the
+      // next load: this is the way to record a split with someone outside it.
+      setSplitwiseFromApp(null);
       showToast("ok", "Splitwise position updated");
     } catch (e) {
       showToast("error", `Could not update: ${e.message}`);
@@ -270,6 +292,8 @@ export default function App() {
     try {
       const result = await api.syncSplitwise();
       await refresh();
+      // The import moves what the app says you're owed, so take that figure again
+      await readSplitwiseFromApp();
       const added = result.created + result.updated;
       showToast(
         "ok",
@@ -497,6 +521,7 @@ export default function App() {
           </div>
           <div className="card-sub">
             {splitwise === 0 ? "all settled" : splitwise > 0 ? "owed to you" : "you owe"}
+            {splitwiseFromApp && <span className="card-note"> · from the app</span>}
           </div>
           <div className="card-links">
             <button className="link-btn" onClick={anchorSplitwise}>

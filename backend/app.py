@@ -564,6 +564,33 @@ def get_splitwise_ledger():
         conn.close()
 
 
+@app.post("/api/splitwise/refresh")
+def refresh_splitwise():
+    """Read the position straight out of the group app, and anchor it here.
+
+    The app knows what everyone is owed; before this, the tracker only knew what
+    it had been told by hand plus whatever it had imported since. Now the card
+    shows the app's own figure, and the manual `update` is left for the cases
+    the app can't answer: a split with someone who isn't in it at all.
+
+    Unreachable is not an error worth shouting about — the figure already on
+    screen stays, which is what it was before this existed.
+    """
+    if not config.splitwise_api_url() or not config.splitwise_user():
+        raise HTTPException(503, "No Splitwise app is configured")
+    conn = db.get_conn()
+    try:
+        return splitwise_sync.anchor_from_app(conn)
+    except LookupError as exc:
+        raise HTTPException(502, str(exc))
+    except Exception as exc:                          # noqa: BLE001
+        # Broad on purpose: requests is imported lazily (see splitwise_sync.fetch),
+        # so its exception types aren't available to name here
+        raise HTTPException(502, f"Could not reach the Splitwise app: {exc}")
+    finally:
+        conn.close()
+
+
 @app.post("/api/splitwise/sync")
 def sync_splitwise():
     """Import splits from the group app now, rather than waiting for the poll.
