@@ -54,16 +54,7 @@ jobs:
         run: pip install -r backend/requirements.txt
 
       - name: Tests
-        run: |
-          # Staging only: test_splitwise_live.py is skipped while its fix is in
-          # progress (one real failure, plus five that read the developer's own
-          # data/config.json and so can't pass here). Live deploys get no
-          # exceptions. Remove this once that fix is merged.
-          extra=()
-          if [ "$TARGET" = staging ]; then
-            extra=(--ignore=backend/tests/test_splitwise_live.py)
-          fi
-          python -m pytest -q backend/tests "${extra[@]}"
+        run: python -m pytest -q backend/tests
 
       - uses: actions/setup-node@v4
         with:

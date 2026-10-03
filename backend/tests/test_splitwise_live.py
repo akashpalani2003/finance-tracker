@@ -7,6 +7,8 @@ member on its own group screen — so the tracker takes that and anchors it.
 Nothing here touches the network: `live_position` takes a fetcher, exactly as
 `sync` does.
 """
+from datetime import date
+
 import pytest
 
 from backend import config, db, splitwise_sync
@@ -36,13 +38,19 @@ def fetcher_for(groups, balances):
     return fetch
 
 
+@pytest.fixture(autouse=True)
+def app_config(monkeypatch):
+    """Every test here, fixture or not — otherwise the ones without a database
+    read the real data/config.json and pass only where it names "akash"."""
+    monkeypatch.setattr(config, "splitwise_user", lambda: "akash")
+    monkeypatch.setattr(config, "splitwise_api_url", lambda: "http://app.test/api")
+    monkeypatch.setattr(config, "splitwise_currency", lambda: "₹")
+
+
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(config, "splitwise_user", lambda: "akash")
-    monkeypatch.setattr(config, "splitwise_api_url", lambda: "http://app.test/api")
-    monkeypatch.setattr(config, "splitwise_currency", lambda: "₹")
     db.init_db()
     connection = db.get_conn()
     yield connection
@@ -124,7 +132,10 @@ def test_splits_typed_after_the_refresh_still_move_the_figure(conn):
     splitwise_sync.anchor_from_app(conn, fetcher_for([RUPEES], {2: {str(ME): 500.0}}))
 
     db.create_transaction(conn, {
-        "txn_date": "2026-10-02", "amount": 900.0, "own_share": 300.0,
+        # The day of the refresh. Dated any earlier, it would sit behind the
+        # anchor like any back-dated split — that's test_splits.py's rule, not
+        # this one.
+        "txn_date": date.today().isoformat(), "amount": 900.0, "own_share": 300.0,
         "direction": "debit", "counterparty": "Dinner with a neighbour",
     })
 
@@ -135,7 +146,8 @@ def test_the_ledger_still_ties_out_to_the_figure(conn):
     """The guarantee the ledger exists for: opening + every delta == the card."""
     splitwise_sync.anchor_from_app(conn, fetcher_for([RUPEES], {2: {str(ME): 500.0}}))
     db.create_transaction(conn, {
-        "txn_date": "2026-10-02", "amount": 900.0, "own_share": 300.0,
+        # After the anchor, or there are no rows to walk and this proves nothing
+        "txn_date": date.today().isoformat(), "amount": 900.0, "own_share": 300.0,
         "direction": "debit", "counterparty": "Dinner",
     })
 
@@ -197,9 +209,6 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(config, "splitwise_user", lambda: "akash")
-    monkeypatch.setattr(config, "splitwise_api_url", lambda: "http://app.test/api")
-    monkeypatch.setattr(config, "splitwise_currency", lambda: "₹")
     from backend import app as app_module
 
     db.init_db()
