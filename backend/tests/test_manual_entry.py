@@ -222,7 +222,10 @@ def test_api_merchants_endpoint(client):
 
 
 def test_sync_endpoint_is_gone(client):
-    assert client.post("/api/sync").status_code == 405
+    # 405 when a built frontend/dist is mounted at "/" (it answers every path but
+    # only to GET), 404 when it isn't — as in CI, where the tests run before the
+    # build. Either way, nothing handles the old sync route any more.
+    assert client.post("/api/sync").status_code in (404, 405)
 
 
 # --- replay safety for queued offline entries -------------------------------
