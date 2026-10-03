@@ -502,9 +502,12 @@ the phone and re-pairing the SMS Relay.
 | Where | When | Kept |
 |---|---|---|
 | **Server:** `/var/backups/finance`, via `deploy/backup.sh` | 03:00, `finance-backup.timer` | 14 days |
-| **Mac:** `~/Backups/finance`, via `scripts/pull_backup.sh` | 22:00, or on wake if asleep | 14 days |
+| **Mac:** `~/Backups/finance`, via `scripts/pull_backup.sh` | 22:00, or on wake if asleep | newest 14 + the first of every month, forever |
 
 Details:
+- **Every copy is the whole history,** not one day's changes. Retention only decides how far
+  back a mistake can be undone: on the Mac, any of the last 14 days, and the start of any
+  month before that. About 4 MB a year for the tracker and 1 MB for Splitwise.
 - **The server snapshot** is taken with `sqlite3 .backup`, checked with `integrity_check`
   before it's kept, and stored alongside the latest `config.json`. It protects against
   mistakes (a bad delete, a bug), not against losing the server.
@@ -513,7 +516,7 @@ Details:
   The Mac's pull is installed with `./scripts/pull_backup.sh --install`. That copies the
   script outside `~/Desktop` (launchd can't read there; see below) and loads a launchd job.
 - **The group Splitwise app** on the same server is backed up the same way, at 21:00 into
-  `~/Backups/splitwise` (14 days), by `./scripts/pull_splitwise_backup.sh --install`. Each
+  `~/Backups/splitwise` (same retention), by `./scripts/pull_splitwise_backup.sh --install`. Each
   run takes a fresh snapshot of its database and web-push key; restoring is in the script.
 
 ---

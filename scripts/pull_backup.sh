@@ -17,7 +17,12 @@ set -euo pipefail
 SUPPORT="$HOME/Library/Application Support/finance-backup"
 LABEL=com.akash.financetracker.backup
 DEST="$HOME/Backups/finance"
-KEEP=14
+# Retention: the newest 14 daily copies, plus the first copy of every month,
+# forever. Each copy is a full snapshot of the whole history, so this is about
+# how far back a mistake can be undone: any day in the last two weeks, and the
+# start of any month before that (~4 MB a year for the tracker, ~1 MB for
+# Splitwise). The server keeps only its own last 14.
+KEEP_DAILY=14
 
 if [ "${1:-}" = "--install" ]; then
   repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -67,5 +72,15 @@ SSH="ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=20"
 # integrity check); it refreshes today's file and leaves the other 13 alone.
 $SSH "$FINANCE_HOST" 'sudo systemctl start finance-backup.service'
 rsync -a -e "$SSH" "$FINANCE_HOST:/var/backups/finance/" "$DEST/"
-ls -1 "$DEST"/finance-*.db | sort -r | tail -n +$((KEEP + 1)) | while read -r old; do rm -- "$old"; done
+# Delete what retention doesn't keep: older than the newest $KEEP_DAILY, and not
+# the first copy of its month. Names carry the date, so sorting them sorts by day.
+ls -1 "$DEST"/finance-*.db 2>/dev/null | sort | awk -v keep="$KEEP_DAILY" '
+  { file[NR] = $0
+    if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
+      month = substr($0, RSTART, 7)
+      if (!(month in first)) first[month] = NR
+    } }
+  END { for (m in first) monthly[first[m]] = 1
+        for (i = 1; i <= NR - keep; i++) if (!(i in monthly)) print file[i] }' |
+  while read -r old; do rm -- "$old"; done
 echo "$(date '+%F %T') pulled; newest: $(ls -1 "$DEST"/finance-*.db | sort -r | head -1)"
