@@ -1,0 +1,84 @@
+# Caddy in front of the tracker on the Oracle server: HTTPS, the password, and
+# the static frontend. Python only ever sees /api.
+#
+# Everything machine-specific comes from /etc/caddy/finance.env, which lives only
+# on the server (the repo stays free of addresses and secrets):
+#   FINANCE_SITE           the address the phone uses — the server's public IP,
+#                          or <ip-with-dashes>.sslip.io if an IP certificate fails
+#   FINANCE_TLS            "ip" for that IP certificate, "name" for an ordinary one
+#   FINANCE_USER           the basic-auth username
+#   FINANCE_PASSWORD_HASH  bcrypt hash of the password (htpasswd -nBC 8)
+#
+# See README → "Running on the Oracle server".
+
+{
+	# A client sends no SNI when it connects to a bare IP, and Oracle NATs the
+	# public IP onto a private one, so Caddy can't tell which certificate is
+	# wanted from either the name or the address it was reached on. This names it.
+	default_sni {$FINANCE_SITE}
+}
+
+# Let's Encrypt only issues IP-address certificates under its 6-day "shortlived"
+# profile. Caddy renews them every couple of days; renewal needs port 80 open.
+(tls-ip) {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+}
+
+# An ordinary hostname: Caddy's default certificate, nothing to configure.
+(tls-name) {
+}
+
+{$FINANCE_SITE} {
+	import tls-{$FINANCE_TLS}
+	encode zstd gzip
+
+	# The SMS Relay can't answer a password prompt. These two routes check
+	# X-Finance-Token themselves (backend/app.py), so they skip the password —
+	# they were always the only routes with their own authentication.
+	@phone path /api/sms /api/notifications/capture
+	handle @phone {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# Fetched by the browser without credentials: Chrome loads the manifest and
+	# re-checks the service worker in modes that don't send a remembered
+	# password, so behind it the app can't be installed or work offline. None of
+	# them holds any data — they're the same files for every user.
+	@public path /manifest.webmanifest /sw.js /icon-192.png /icon-512.png /apple-touch-icon.png
+	handle @public {
+		header Cache-Control "no-cache"
+		root * /opt/finance/frontend/dist
+		file_server
+	}
+
+	handle {
+		basic_auth {
+			{$FINANCE_USER} {$FINANCE_PASSWORD_HASH}
+		}
+
+		handle /api/* {
+			reverse_proxy 127.0.0.1:8000
+		}
+
+		handle {
+			root * /opt/finance/frontend/dist
+			# Vite content-hashes everything under /assets, so a file there
+			# never changes — the browser can keep it forever. index.html must
+			# be re-checked every load or a deploy never reaches the phone.
+			@hashed path /assets/*
+			header @hashed Cache-Control "public, max-age=31536000, immutable"
+			@shell path / /index.html
+			header @shell Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}
+
+# Other projects on the same server keep their sites in /etc/caddy/sites, outside
+# this file: every deploy reinstalls it, and their addresses stay out of the repo.
+import /etc/caddy/sites/*.caddy

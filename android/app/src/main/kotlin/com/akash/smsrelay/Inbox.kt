@@ -48,14 +48,15 @@ object Inbox {
     }
 
     /**
-     * Messages since [date] that are the bank's or mention Canara — the tuning
-     * backfill. The wider net catches a Canara sender id nobody listed; the Mac
-     * logs those with sender_allowed=false rather than dropping them.
+     * The bank's messages since [date] — the tuning backfill. Bank senders only,
+     * like the live path: it once also took any SMS that mentioned Canara, to find
+     * sender ids nobody had listed, but that net caught friends' and other apps'
+     * texts too, and on a public server only the bank's own messages may arrive.
      */
     fun backfill(context: Context, date: Long, senders: List<String>, limit: Int): List<Sms> {
+        if (senders.isEmpty()) return emptyList()
         val (senderWhere, senderArgs) = senderClause(senders)
-        val where = if (senders.isEmpty()) "body LIKE '%canara%'" else "$senderWhere OR body LIKE '%canara%'"
-        return query(context, "date >= ? AND ($where)", arrayOf(date.toString()) + senderArgs, limit)
+        return query(context, "date >= ? AND ($senderWhere)", arrayOf(date.toString()) + senderArgs, limit)
     }
 
     /** address LIKE %CANBNK% for each sender; SQLite's LIKE is case-insensitive for ASCII. */

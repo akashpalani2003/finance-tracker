@@ -1,8 +1,12 @@
 #!/bin/bash
-# Pair the SMS Relay app on the phone with this Mac.
+# Pair the SMS Relay app on the phone with the tracker, from this Mac.
 #
-#   ./scripts/pair_phone.sh                       # address from `tailscale serve status`
-#   ./scripts/pair_phone.sh https://mac.tailXXXX.ts.net
+#   ./scripts/pair_phone.sh                       # the Oracle server in deploy/server.env,
+#                                                 # else `tailscale serve status` (old setup)
+#   ./scripts/pair_phone.sh https://203.0.113.10
+#
+# The token comes from this Mac's data/config.json. On the server setup that file
+# is the one copied to the server, so both sides hold the same token.
 #
 # What it does:
 #   1. Makes sure data/config.json has an sms_ingest_token (generates one if not)
@@ -32,13 +36,18 @@ if [ -z "$ADB" ]; then
 fi
 
 URL="${1:-}"
+if [ -z "$URL" ] && [ -f deploy/server.env ]; then
+  # FINANCE_HOST is ubuntu@<ip>; the tracker answers on https://<ip>.
+  URL="$(sed -n 's/^FINANCE_HOST=.*@//p' deploy/server.env | head -1)"
+  [ -n "$URL" ] && URL="https://$URL"
+fi
 if [ -z "$URL" ]; then
   TAILSCALE="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
   URL="$("$TAILSCALE" serve status 2>/dev/null | grep -Eo 'https://[A-Za-z0-9.-]+\.ts\.net' | head -1 || true)"
 fi
 if [ -z "$URL" ]; then
-  echo "Couldn't read the tracker's address from 'tailscale serve status'." >&2
-  echo "Run 'tailscale serve --bg 8000' first, or pass the address: $0 https://<host>.ts.net" >&2
+  echo "Couldn't work out the tracker's address (no deploy/server.env, no 'tailscale serve')." >&2
+  echo "Pass it instead: $0 https://<server address>" >&2
   exit 1
 fi
 
@@ -96,6 +105,4 @@ echo
 echo "On the phone, in SMS Relay:"
 echo "  1. Allow reading bank SMS. If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again."
 echo "  2. Stop battery optimisation, and in App info turn on Auto-launch / allow background activity."
-echo "  3. Test connection."
-echo
-echo "If ./run.sh was started before this update, restart it so the Mac has the new routes."
+echo "  3. Test connection — it should say \"Connected\"."

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import config, db, sms_ingest
+from backend.ingest.parser import redact
 
 TOKEN = "test-token"
 
@@ -107,7 +108,7 @@ def test_capture_mode_records_the_message_and_creates_nothing(client, tmp_path, 
     assert client.get("/api/transactions").json() == []
 
     (line,) = capture_lines(tmp_path)
-    assert line["body"] == UPI_DEBIT
+    assert line["body"] == redact(UPI_DEBIT)
     assert line["parsed"]["counterparty"] == "ZOMATO LTD"
 
 
@@ -125,6 +126,34 @@ def test_a_skipped_message_is_logged_without_its_body(client, tmp_path):
     (line,) = capture_lines(tmp_path)
     assert line["skipped"] is True
     assert line["body"] is None
+
+
+# --- what the public server keeps -----------------------------------------
+
+LOGIN_NOTICE = (
+    "SECURITY ALERT: You have logged in to Net Banking on 01.07.26 09:15:22. If not you, "
+    "to lock IB services, SMS LOCKIBU <USERID> to 7799735705. -Canara Bank"
+)
+
+
+def test_a_notice_that_is_not_money_is_logged_without_its_text(client, tmp_path):
+    """A login or passcode notice says when he uses his bank. Only the decision
+    is kept, never the text — even from a relay that sent it anyway."""
+    assert sms(client, body=LOGIN_NOTICE).json()["status"] == "ignored"
+    (line,) = capture_lines(tmp_path)
+    assert line["body"] is None
+
+
+def test_no_balance_or_account_digits_are_stored(client, tmp_path):
+    """An older relay sends the full text; the server strips it on arrival."""
+    for body in (UPI_DEBIT, SALARY_CREDIT):
+        txn = sms(client, body=body).json()["transaction"]
+        for kept in (txn["raw_text"], capture_lines(tmp_path)[-1]["body"]):
+            assert "12,345.67" not in kept and "62345.67" not in kept
+            assert "XXX123" not in kept and "XXXX1111" not in kept
+        assert txn["balance_after"] is None
+        assert txn["account_last4"] is None
+        assert txn["amount"] in (250.0, 50000.0)
 
 
 # --- the confidence gate --------------------------------------------------
@@ -294,7 +323,7 @@ def test_a_backfilled_message_from_an_unknown_sender_is_still_logged(client, tmp
     assert body["status"] == "captured"
     (line,) = capture_lines(tmp_path)
     assert line["sender_allowed"] is False
-    assert line["body"] == UPI_DEBIT
+    assert line["body"] == redact(UPI_DEBIT)
     assert client.get("/api/transactions").json() == []
 
 

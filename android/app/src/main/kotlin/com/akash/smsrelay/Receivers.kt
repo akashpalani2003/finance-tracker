@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * It tries to deliver straight away, because jobs are deferred while the phone
  * dozes in a pocket and "as soon as the money leaves" is the point. That try
  * has a hard budget — a receiver gets killed if it dawdles — and a job is
- * scheduled first either way, so a slow Mac or a sleeping one costs nothing but
+ * scheduled first either way, so a slow or unreachable server costs nothing but
  * time.
  */
 class SmsReceiver : BroadcastReceiver() {
@@ -38,7 +38,7 @@ class SmsReceiver : BroadcastReceiver() {
                 val deadline = System.currentTimeMillis() + BUDGET_MS
                 // The SMS app writes the message to the inbox a moment after this
                 // broadcast; wait for it rather than sending from the broadcast,
-                // so there is one path into the Mac and one id per message.
+                // so there is one path into the server and one id per message.
                 val (date, id) = prefs.cursor()
                 while (System.currentTimeMillis() < deadline - SEND_RESERVE_MS &&
                     Inbox.after(context, date, id, prefs.senderList, limit = 1).isEmpty()) {

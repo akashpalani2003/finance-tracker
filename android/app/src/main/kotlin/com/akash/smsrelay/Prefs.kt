@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 
 /**
  * Everything the relay remembers. Deliberately little: the SMS inbox itself is
- * the queue, so the only delivery state is a cursor — the last message the Mac
+ * the queue, so the only delivery state is a cursor — the last message the server
  * accepted — plus a few figures for the status screen.
  */
 class Prefs(context: Context) {
@@ -30,7 +30,7 @@ class Prefs(context: Context) {
     val configured get() = url.isNotEmpty() && token.isNotEmpty()
 
     /**
-     * (date, _id) of the last inbox message the Mac accepted or that was skipped
+     * (date, _id) of the last inbox message the server accepted or that was skipped
      * on purpose. The first read starts it at "now", so installing the app never
      * imports the inbox's history — that is what the tuning backfill is for, and
      * it never creates rows.

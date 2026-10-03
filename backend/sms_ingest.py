@@ -31,6 +31,7 @@ from backend.ingest.parser import (
     dedupe_hash,
     normalize,
     parse_message,
+    redact,
     should_skip,
 )
 from backend.ingest.reconcile import MATCH_WINDOW_DAYS
@@ -204,6 +205,10 @@ def record(conn, body: str, sender: Optional[str] = None,
     log_extra is merged into the capture-log line only — the phone's history
     backfill uses it to mark its lines, which never become rows.
     """
+    # The phone already strips the balance and account digits (RelayRules.redact);
+    # doing it again here means a relay that predates that rule still can't leave
+    # them on the server — in the row, the capture log or the dedupe hash.
+    body = redact(body)
     fallback = received_date(received_at)
     skipped = should_skip(body)
     parsed = None if skipped else parse_message(body, fallback_date=fallback)
@@ -214,10 +219,11 @@ def record(conn, body: str, sender: Optional[str] = None,
         "received_at": received_at,
         "sms_id": sms_id,
         "mode": mode,
-        # An OTP body is a live credential and doesn't belong in a file that
-        # sits around for months. Skipped messages are logged without it; the
-        # decision is still visible, which is what tuning the skip list needs.
-        "body": None if skipped else body,
+        # Only a message that parsed as money keeps its text. An OTP is a live
+        # credential, and a login or passcode notice says when he uses his bank —
+        # neither belongs in a file on a public server. The decision is still
+        # logged, which is what tuning the skip list needs.
+        "body": body if parsed else None,
         "skipped": skipped,
         "template": parsed.template if parsed else None,
     }

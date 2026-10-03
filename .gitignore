@@ -11,6 +11,9 @@ frontend/dist/
 # through — including a config backup holding a live API token.
 data/
 
+# The Oracle server's address, for scripts/deploy.sh — see deploy/server.env.example.
+deploy/server.env
+
 .DS_Store
 .env
 *.pem

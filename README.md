@@ -15,16 +15,17 @@ accounts to sign up for.
 2. [Try it with demo data](#try-it-with-demo-data)
 3. [Entering transactions](#entering-transactions)
 4. [Use it on your phone](#use-it-on-your-phone)
-5. [Adding transactions while the Mac is off](#adding-transactions-while-the-mac-is-off)
-6. [The Splitwise tab](#the-splitwise-tab)
-7. [Importing from bank SMS](#importing-from-bank-sms)
-8. [Importing from the group Splitwise app](#importing-from-the-group-splitwise-app)
-9. [Keeping it running](#keeping-it-running)
-10. [Looking after your data](#looking-after-your-data)
-11. [Troubleshooting](#troubleshooting)
-12. [Configuration reference](#configuration-reference)
-13. [Development](#development)
-14. [If you ever want automatic import back](#if-you-ever-want-automatic-import-back)
+5. [Running on the Oracle server](#running-on-the-oracle-server)
+6. [Adding transactions while the Mac is off](#adding-transactions-while-the-mac-is-off)
+7. [The Splitwise tab](#the-splitwise-tab)
+8. [Importing from bank SMS](#importing-from-bank-sms)
+9. [Importing from the group Splitwise app](#importing-from-the-group-splitwise-app)
+10. [Keeping it running](#keeping-it-running)
+11. [Looking after your data](#looking-after-your-data)
+12. [Troubleshooting](#troubleshooting)
+13. [Configuration reference](#configuration-reference)
+14. [Development](#development)
+15. [If you ever want automatic import back](#if-you-ever-want-automatic-import-back)
 
 ---
 
@@ -375,6 +376,121 @@ Wi-Fi, so it's a fallback rather than the default.
 
 ---
 
+## Running on the Oracle server
+
+The alternative to everything above: the tracker on an always-on Oracle Cloud **Always Free**
+VM (`VM.Standard.E2.1.Micro`, 1 GB RAM, Ubuntu 24.04), so it no longer depends on the Mac
+being awake. No Tailscale and no domain name. The phone reaches it at `https://<server IP>`.
+
+```
+phone ──HTTPS──► Caddy :443 ── password (except /api/sms) ──┬─ frontend/dist (static)
+                  Let's Encrypt IP certificate               └─ /api/* → uvicorn 127.0.0.1:8000 → SQLite
+```
+
+**Why it's shaped like this**
+
+- **Caddy serves the frontend itself.** It also handles HTTPS and the password, so Python
+  only ever answers `/api`. The frontend is built on the Mac, so the server never needs Node.
+- **The server installs only what the running app imports:**
+  [`backend/requirements-server.txt`](backend/requirements-server.txt) (FastAPI, uvicorn,
+  requests). That's ~30 MB instead of the ~190 MB the full `requirements.txt` would cost a
+  1 GB machine.
+- **The password gate is basic auth over HTTPS.** Before this, the app had no login and
+  relied on Tailscale; on a public IP that's no longer enough. `/api/sms` and
+  `/api/notifications/capture` skip the password: the SMS Relay can't type one, and those
+  two routes already check `X-Finance-Token`. The manifest, icons and `sw.js` skip it too,
+  because Chrome fetches them without sending a remembered password. None of them hold data.
+- **No domain name is needed.** Let's Encrypt issues certificates for a bare IP address under
+  its 6-day `shortlived` profile, and Caddy renews them every couple of days. That needs
+  ports 80 and 443 open (see below). The SMS Relay accepts only system-trusted HTTPS, which
+  rules out self-signed certificates.
+- **Typical memory use:** uvicorn ~50 MB, Caddy ~50 MB, about 530 MB of the 954 MB left free,
+  plus 2 GB of swap.
+
+Everything machine-specific stays off GitHub:
+- The server's address is in `deploy/server.env`, which is gitignored; copy
+  [`deploy/server.env.example`](deploy/server.env.example) to create it.
+- The address and the password hash Caddy uses are in `/etc/caddy/finance.env`, which exists
+  only on the server.
+
+### First-time setup
+
+1. **Open ports 80 and 443 in the VCN security list.** Use the console or the OCI CLI, and
+   add ingress TCP 80 and 443 from `0.0.0.0/0`. Oracle's Ubuntu images *also* reject
+   everything except SSH in iptables; the setup script handles that half.
+2. Run `./scripts/deploy.sh`. On a fresh server it copies the files, then tells you to run the
+   one-time setup:
+
+   ```bash
+   ssh -i ~/.ssh/oracle_vm ubuntu@<server IP> sudo bash /opt/finance/deploy/server-setup.sh
+   ```
+
+   The setup script is safe to re-run. It:
+   - installs Caddy (from Caddy's own repository), `python3-venv` and `sqlite3`
+   - creates the `finance` user that runs the app
+   - opens 80 and 443 in iptables
+   - turns off `multipathd` and `iscsid`, which do nothing on this VM and use ~40 MB
+   - caps the system log at 100 MB
+3. Create `/etc/caddy/finance.env` (mode 640, group `caddy`). The variables are listed at the
+   top of [`deploy/Caddyfile`](deploy/Caddyfile). Hash the password with
+   `htpasswd -nbBC 8 <user> <password>`. A cost of 8 keeps each check fast on the VM's small
+   CPU, and with a long random password the cost adds no meaningful safety.
+4. Put `finance.db` and `config.json` in `/opt/finance/data/`, owned by `finance`. Then run
+   `./scripts/deploy.sh` again.
+
+### Deploying a change
+
+```bash
+./.venv/bin/python -m pytest -q && ./scripts/deploy.sh
+```
+
+Run the tests first; the server has no test dependencies. `deploy.sh`:
+- builds the frontend
+- rsyncs `backend/` (no tests or caches), `frontend/dist` and `deploy/`; nothing in `data/`
+  is ever sent
+- reinstalls Python packages only if `requirements-server.txt` changed
+- restarts the app and waits until it answers
+
+It takes about 10 seconds.
+
+**If the IP certificate ever can't be issued,** use a hostname instead. In `finance.env`, set
+`FINANCE_SITE=<ip-with-dashes>.sslip.io` and `FINANCE_TLS=name`, then run
+`sudo systemctl restart caddy`. sslip.io resolves that name to the IP and needs no account;
+the certificate is then an ordinary one. Changing the address means opening the new one on
+the phone and re-pairing the SMS Relay.
+
+### Moving over from the Mac
+
+1. On the phone, make sure the dashboard shows **no entries saved on this phone**. The offline
+   queue belongs to the old address and doesn't follow you.
+2. Stop `./run.sh`. Copy the database with `sqlite3 data/finance.db ".backup /tmp/cutover.db"`;
+   that gives a consistent copy, which `cp` doesn't guarantee. Move it and `data/config.json`
+   to the server.
+3. On the phone, open `https://<server IP>`, log in, and **Install app**. Re-pair the relay
+   with `./scripts/pair_phone.sh https://<server IP>`; the token moves with `config.json`.
+4. Never run the Mac and the server live at the same time. SMS and Splitwise would land in
+   two different databases.
+
+### Backups
+
+| Where | When | Kept |
+|---|---|---|
+| **Server:** `/var/backups/finance`, via `deploy/backup.sh` | 03:00, `finance-backup.timer` | 14 days |
+| **Mac:** `~/Backups/finance`, via `scripts/pull_backup.sh` | 22:00, or on wake if asleep | 14 days |
+
+Details:
+- **The server snapshot** is taken with `sqlite3 .backup`, checked with `integrity_check`
+  before it's kept, and stored alongside the latest `config.json`. It protects against
+  mistakes (a bad delete, a bug), not against losing the server.
+- **The Mac's copy is the one outside Oracle**, so losing the server loses at most a day.
+  The Mac's pull is installed with `./scripts/pull_backup.sh --install`. That copies the
+  script outside `~/Desktop` (launchd can't read there; see below) and loads a launchd job.
+- **The group Splitwise app** on the same server is backed up the same way, at 21:00 into
+  `~/Backups/splitwise` (14 days), by `./scripts/pull_splitwise_backup.sh --install`. Each
+  run takes a fresh snapshot of its database and web-push key; restoring is in the script.
+
+---
+
 ## Adding transactions while the Mac is off
 
 You don't have to wait for the Mac. If you open the app and it can't reach it, the entry
@@ -525,7 +641,36 @@ simply keep trying.
 **Only bank messages are read.** For SMS the sender filter is part of the inbox query
 itself; for chat messages the app reads each one's sender first and reads the text only if
 it's the bank's. Either way, personal messages never enter the app. OTPs from the bank are
-skipped on the phone and never sent at all; the Mac drops any that get through regardless.
+skipped on the phone and never sent at all; the server drops any that get through regardless.
+
+### What leaves the phone (and what doesn't)
+
+The tracker runs on a public server, so the phone decides what reaches it rather than
+trusting the server to throw things away. Version 1.2 of the relay
+([`RelayRules.kt`](android/app/src/main/kotlin/com/akash/smsrelay/RelayRules.kt)) goes further
+than "the bank's messages, minus OTPs":
+
+- **Only money movements are sent.** A message needs an amount (`INR`/`Rs.`/`₹`) *and* a word
+  saying which way (`Dr.`, `Cr.`, `debited`, `credited`, `paid`, …). Login alerts, passcode and
+  MPIN resets, wrong-passcode warnings and service notices never leave the phone. None of them is
+  a transaction, and each says when you use your bank.
+- **A credential vetoes even a money message.** That covers OTP, one-time password,
+  verification code, PIN/MPIN, passcode, password, CVV and "do not share", so a
+  payment-authorisation OTP that names an amount still stays put.
+- **The balance and account digits are removed before sending.** `Bal INR 84,230.15` becomes
+  `Bal ****`, and `XXX123` becomes `XXX***` (the sender's account in NEFT credits too). Nothing in
+  the tracker used either. Amount, date, payee and UPI reference stay, because the tracker parses
+  and de-duplicates on them.
+- **"Send history" only reads the bank's own senders.** It used to also pick up any SMS that
+  mentioned "Canara", which could include a friend's text.
+
+**The server enforces the same rules again on arrival.** `parser.redact` strips balance and
+account digits, and a message that isn't a transaction is logged without its text. So a relay
+older than 1.2 still can't leave either on the server. Both sides are pinned to the same
+samples: `RelayRulesTest` and `test_parser.py`.
+
+**The trade-off:** a transaction alert in a *new* Canara wording, with no amount or no direction
+word, stays on the phone. You'd type that one by hand until the rule learns it.
 
 ### Chat messages from Canara
 
@@ -639,7 +784,7 @@ Bank sender ids** (comma-separated, then **Save settings**), and on the Mac as
 `"sms_senders": ["CANBNK", "NEWID"]` in `data/config.json`. The Mac ignores a sender it
 doesn't list even if the phone sends it.
 
-All of this is for **one account**. Every message names the account's last digits, and
+All of this is for **one account**. The relay masks the account digits before sending, and
 alerts for a second Canara account would come from the same senders and land in the same
 bank balance, so the tracker couldn't tell them apart.
 
@@ -721,7 +866,7 @@ Now each message takes one of three paths:
 |---|---|
 | A known Canara sentence, with amount, direction and date | The transaction is created, badged `sms` in the list |
 | An amount it can see but can't place | Created, flagged **check**, and **left out of every balance and chart** until you confirm it |
-| An OTP, a promo, an AutoPay notice | Ignored. Nothing is created, and the message body is not even written to the capture log — an OTP is a live credential |
+| An OTP, a promo, an AutoPay notice, a login or passcode alert | Ignored. Nothing is created, and the message body is not even written to the capture log; only the decision is |
 
 **While you're still deciding whether to trust it**, `"sms_review_all": true` (which
 `pair_phone.sh` sets) holds *every* SMS row for a ✓, even ones the parser read cleanly. A
@@ -1035,7 +1180,11 @@ Logs are at `data/logs/web.log`.
 Everything lives in **one file: `data/finance.db`**. Copy that file and you've copied your
 entire financial history; lose it and it's gone.
 
-**There are no automatic backups.** The project sits on your iCloud-synced Desktop, which does
+**On the Oracle server, backups are automatic.** It keeps 14 daily snapshots on the server and
+on the Mac; see [Backups](#backups). The rest of this section is about
+running on the Mac.
+
+**On the Mac there are no automatic backups.** The project sits on your iCloud-synced Desktop, which does
 give it an off-machine copy, but iCloud faithfully replicates deletions and corruption too —
 it is not a backup, and there's no way to roll back to yesterday. Time Machine isn't
 configured either. Worth knowing before you rely on this.

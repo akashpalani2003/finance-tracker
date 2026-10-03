@@ -13,18 +13,22 @@ data class Reply(val status: Int?, val body: String?) {
 
 /**
  * The one route the phone talks to — the tracker's only authenticated one — and
- * it's safe to repeat: the Mac recognises a message it has already seen.
+ * it's safe to repeat: the server recognises a message it has already seen.
  */
 class Api(private val prefs: Prefs, private val connectTimeoutMs: Int = 8_000, private val readTimeoutMs: Int = 15_000) {
 
-    /** [channel] is "sms" or "rcs" — the Mac logs which, the row is the same either way. */
+    /**
+     * [channel] is "sms" or "rcs" — the server logs which, the row is the same either way.
+     * The body is redacted here, the one place every message passes through, so no path
+     * can send a balance or an account's digits.
+     */
     fun sendSms(sms: Sms, captureOnly: Boolean = false, channel: String = "sms"): Reply =
         post("/api/sms", JSONObject().apply {
-            put("body", sms.body)
+            put("body", RelayRules.redact(sms.body))
             put("sender", sms.sender ?: JSONObject.NULL)
             put("received_at", sms.date.toString())
             // The receipt time, not the provider's _id: _id is renumbered when
-            // messages are restored from a backup, and a new id would make the Mac
+            // messages are restored from a backup, and a new id would make the server
             // see an old message as a new one.
             put("sms_id", sms.date.toString())
             put("channel", channel)
@@ -33,7 +37,7 @@ class Api(private val prefs: Prefs, private val connectTimeoutMs: Int = 8_000, p
 
     /**
      * Proves the address, the token and the server's SMS setting in one go, and
-     * leaves one harmless "ignored" line in the Mac's capture log saying so.
+     * leaves one harmless "ignored" line in the server's capture log saying so.
      */
     fun test(): Reply =
         post("/api/sms", JSONObject().apply {

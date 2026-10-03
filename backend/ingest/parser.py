@@ -23,10 +23,11 @@ from typing import Optional
 
 AMOUNT = r"(?:INR|Rs\.?|₹)\s*(?P<amount>\d[\d,]*(?:\.\d{1,2})?)"
 DATE = r"(?P<date>\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?\d{2,4})"
-ACCOUNT = r"(?:a/c|acct|account)\s*(?:no\.?\s*)?(?P<account>[Xx\*]*\d{3,6})"
+ACCOUNT = r"(?:a/c|acct|account)\s*(?:no\.?\s*)?(?P<account>[Xx\*]*\d{3,6}|[Xx\*]{4,})"
 # Canara always masks the account (XXX123, XX1123), so requiring the mask stops a
-# bare number elsewhere in a message being read as one.
-MASKED_ACCOUNT = r"(?P<account>[Xx\*]+\d{3,6})"
+# bare number elsewhere in a message being read as one. The all-mask form
+# (XXX***) is what redact() leaves behind.
+MASKED_ACCOUNT = r"(?P<account>[Xx\*]+\d{3,6}|[Xx\*]{4,})"
 UPI_REF = r"(?P<ref>\d{6,})"
 
 SKIP_PATTERNS = [
@@ -120,6 +121,14 @@ BALANCE_RE = re.compile(
     r"(?:Total\s+)?(?:Avail(?:able)?\.?\s*)?\bbal(?:ance)?\.?\s*(?:is\s+)?(?:INR|Rs\.?|₹)\s*(?P<balance>\d[\d,]*(?:\.\d{1,2})?)",
     re.IGNORECASE,
 )
+# What redact() removes: the balance in any wording seen so far, colon or not, and
+# the digits of every masked account — the sender's too, in NEFT credits.
+REDACT_BALANCE_RE = re.compile(
+    r"(?:Total\s+)?(?:Avail(?:able)?|Avl)?\.?\s*\bbal(?:ance)?\.?\s*(?:is\s+)?:?\s*"
+    r"(?:INR|Rs\.?|₹)\s*\d[\d,]*(?:\.\d{1,2})?",
+    re.IGNORECASE,
+)
+REDACT_ACCOUNT_RE = re.compile(r"(?<![A-Za-z0-9*])([Xx*]{2,})(\d{3,6})(?!\d)")
 REF_RE = re.compile(r"(?:UPI\s*|IMPS\s*|NEFT\s*)?\bref(?:erence)?\s*(?:no|num|number)?\.?\s*:?\s*(?P<ref>\w{6,22})", re.IGNORECASE)
 VPA_RE = re.compile(r"\b(?P<vpa>[\w.\-]{2,}@[A-Za-z]\w{1,15})\b")
 ATM_RE = re.compile(r"\bat\s+(?P<atm>[A-Z][\w &.\-]{2,40}?ATM)\b", re.IGNORECASE)
@@ -151,6 +160,20 @@ class ParsedTxn:
 
 def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def redact(text: str) -> str:
+    """The message minus what the tracker has no use for: the balance, and the
+    digits of every masked account.
+
+    The phone does this before a message leaves it (RelayRules.redact in the
+    Android app); sms_ingest does it again on arrival, so a relay that predates
+    the rule still can't leave a balance on a public server. Both copies are
+    pinned to the same samples by the tests. Idempotent.
+    """
+    text = REDACT_BALANCE_RE.sub(" Bal ****", text)
+    text = REDACT_ACCOUNT_RE.sub(lambda m: m.group(1) + "*" * len(m.group(2)), text)
+    return normalize(text)
 
 
 def dedupe_hash(text: str) -> str:

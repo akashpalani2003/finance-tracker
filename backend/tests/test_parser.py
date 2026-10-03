@@ -8,7 +8,9 @@ by invented ones. The shape is the part that matters; don't tidy it.
 When Canara changes its wording, add the new message here the same way before
 touching a template.
 """
-from backend.ingest.parser import TEMPLATES, dedupe_hash, parse_message
+import pytest
+
+from backend.ingest.parser import TEMPLATES, dedupe_hash, parse_message, redact
 
 # --- transactions, one per template ------------------------------------------
 
@@ -151,6 +153,34 @@ def test_every_template_has_a_real_message():
     """A template nothing real matches is a guess, and guesses skip review."""
     real = [UPI_DEBIT, UPI_CREDIT, UPI_PAID, NEFT_SALARY, DEBIT_NO_PAYEE]
     assert {parse_message(m).template for m in real} == {name for name, _ in TEMPLATES}
+
+
+# --- redaction ----------------------------------------------------------------
+# The phone strips these before sending (android RelayRules.redact, pinned to
+# the same samples in RelayRulesTest) and the server strips them again.
+
+REAL_TRANSACTIONS = [UPI_DEBIT, UPI_DEBIT_TRUNCATED, UPI_CREDIT, UPI_PAID, UPI_PAID_TO_VPA,
+                     NEFT_SALARY, DEBIT_NO_PAYEE]
+
+
+@pytest.mark.parametrize("message", REAL_TRANSACTIONS)
+def test_a_redacted_message_parses_to_the_same_transaction(message):
+    before, after = parse_message(message), parse_message(redact(message))
+    assert after.template == before.template
+    for name in ("txn_date", "amount", "direction", "counterparty", "ref"):
+        assert getattr(after, name) == getattr(before, name), name
+    assert after.balance_after is None
+    assert after.account_last4 is None
+
+
+@pytest.mark.parametrize("message", REAL_TRANSACTIONS)
+def test_redaction_leaves_no_balance_or_account_digits(message):
+    redacted = redact(message)
+    for balance in ("84,230.15", "92,415.60", "1,05,772.40", "245310.75", "61,204.35"):
+        assert balance not in redacted
+    for account in ("XXX123", "XX1123", "XXXX1111"):
+        assert account not in redacted
+    assert redact(redacted) == redacted
 
 
 def test_security_and_passcode_alerts_are_not_transactions():

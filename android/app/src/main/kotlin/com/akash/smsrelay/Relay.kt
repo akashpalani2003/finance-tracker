@@ -58,13 +58,13 @@ object Relay {
             return
         }
         val sms = drainSms(context, prefs, api, deadline)
-        // No point queueing up a second timeout against a Mac that just didn't answer.
-        val chats = if (sms.reachedMac) drainChats(context, prefs, api, deadline) else Stop(null)
+        // No point queueing up a second timeout against a server that just didn't answer.
+        val chats = if (sms.reachedServer) drainChats(context, prefs, api, deadline) else Stop(null)
         prefs.lastError = sms.problem ?: chats.problem ?: ""
     }
 
-    /** Why a drain stopped; [reachedMac] is false when the Mac didn't answer or refused the setup. */
-    private class Stop(val problem: String?, val reachedMac: Boolean = true)
+    /** Why a drain stopped; [reachedServer] is false when the server didn't answer or refused the setup. */
+    private class Stop(val problem: String?, val reachedServer: Boolean = true)
 
     private fun drainSms(context: Context, prefs: Prefs, api: Api, deadline: Long): Stop {
         var (cursorDate, cursorId) = prefs.cursor()
@@ -78,9 +78,10 @@ object Relay {
             if (batch.isEmpty()) return Stop(skipped)
             for (sms in batch) {
                 if (System.currentTimeMillis() >= deadline) return Stop(skipped)
-                // An OTP is a live credential: it never leaves the phone, and the
+                // Only a money movement with no credential in it leaves the phone.
+                // Anything else — an OTP, a login alert — is passed over, and the
                 // cursor moves past it exactly as if it had been delivered.
-                if (!RelayRules.carriesCredential(sms.body)) {
+                if (RelayRules.mayLeavePhone(sms.body)) {
                     val reply = api.sendSms(sms)
                     when (reply.outcome) {
                         RelayRules.Outcome.ADVANCE -> {
@@ -88,9 +89,9 @@ object Relay {
                             prefs.lastDeliveredAt = System.currentTimeMillis()
                         }
                         RelayRules.Outcome.SKIP ->
-                            skipped = "Skipped a message from ${sms.sender} the Mac refused: ${reply.description}"
+                            skipped = "Skipped a message from ${sms.sender} the server refused: ${reply.description}"
                         RelayRules.Outcome.RETRY, RelayRules.Outcome.STOP ->
-                            return Stop(reply.description, reachedMac = false)
+                            return Stop(reply.description, reachedServer = false)
                     }
                 }
                 cursorDate = sms.date
@@ -127,7 +128,7 @@ object Relay {
                 if (bank) {
                     val body = Inbox.chatText(context, chat.id)
                     if (RelayRules.chatNotReadyYet(body.isEmpty(), ageMs)) return Stop(skipped)
-                    if (body.isNotEmpty() && !RelayRules.carriesCredential(body)) {
+                    if (RelayRules.mayLeavePhone(body)) {
                         val reply = api.sendSms(Sms(chat.id, chat.dateSec * 1000, sender, body), channel = "rcs")
                         when (reply.outcome) {
                             RelayRules.Outcome.ADVANCE -> {
@@ -135,9 +136,9 @@ object Relay {
                                 prefs.lastDeliveredAt = System.currentTimeMillis()
                             }
                             RelayRules.Outcome.SKIP ->
-                                skipped = "Skipped a chat message the Mac refused: ${reply.description}"
+                                skipped = "Skipped a chat message the server refused: ${reply.description}"
                             RelayRules.Outcome.RETRY, RelayRules.Outcome.STOP ->
-                                return Stop(reply.description, reachedMac = false)
+                                return Stop(reply.description, reachedServer = false)
                         }
                     }
                 }
@@ -151,7 +152,7 @@ object Relay {
 
     /**
      * Sends the last BACKFILL_DAYS of bank SMS and chat messages with
-     * capture_only, so the Mac logs real Canara wording to tune its parser
+     * capture_only, so the server logs real Canara wording to tune its parser
      * against. Never creates a row and never touches a cursor — pressing it
      * twice only logs the lines twice.
      */
@@ -178,7 +179,7 @@ object Relay {
                 Sms(chat.id, chat.dateSec * 1000, sender, Inbox.chatText(context, chat.id)) to "rcs"
             }
             val messages = (sms + chats)
-                .filter { (m, _) -> m.body.isNotEmpty() && !RelayRules.carriesCredential(m.body) }
+                .filter { (m, _) -> RelayRules.mayLeavePhone(m.body) }
                 .sortedBy { (m, _) -> m.date }
             val api = Api(prefs)
             var sent = 0
@@ -193,7 +194,7 @@ object Relay {
                 if (sent % 10 == 0) prefs.backfillStatus = "Sent $sent of ${messages.size}…"
             }
             prefs.backfillStatus = "Sent $sent messages from the last ${RelayRules.BACKFILL_DAYS} days " +
-                "for the Mac to log (nothing added to the tracker) · ${stamp(System.currentTimeMillis())}"
+                "for the server to log (nothing added to the tracker) · ${stamp(System.currentTimeMillis())}"
         } finally {
             lock.unlock()
         }

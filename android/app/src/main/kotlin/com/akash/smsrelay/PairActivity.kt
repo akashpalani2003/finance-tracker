@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Receives the Mac's address and token from scripts/pair_phone.sh, over adb, so
+ * Receives the tracker's address and token from scripts/pair_phone.sh, over adb, so
  * a 43-character token never has to be typed on a phone keyboard.
  *
  * The manifest guards this with android.permission.DUMP, which the adb shell

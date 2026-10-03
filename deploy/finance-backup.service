@@ -1,0 +1,15 @@
+[Unit]
+Description=Snapshot the finance tracker's database
+
+[Service]
+Type=oneshot
+User=finance
+Group=finance
+ExecStart=/opt/finance/deploy/backup.sh
+ProtectSystem=strict
+ReadWritePaths=/var/backups/finance
+# Read-only is enough to take the snapshot, unless the database is mid-write in
+# WAL mode, when SQLite needs its -shm file — so data/ stays writable.
+ReadWritePaths=/opt/finance/data
+ProtectHome=true
+NoNewPrivileges=true

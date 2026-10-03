@@ -1,0 +1,32 @@
+# The tracker's API on the Oracle server. Caddy (deploy/Caddyfile) is the only
+# thing that talks to it, so it listens on loopback alone.
+#
+# Installed by deploy/remote-install.sh; see README → "Running on the Oracle server".
+
+[Unit]
+Description=Finance tracker API (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=finance
+Group=finance
+WorkingDirectory=/opt/finance
+ExecStart=/opt/finance/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8000 --no-server-header
+Restart=always
+RestartSec=3
+
+# A 1 GB machine shared with Caddy and the OS: a runaway request gets this
+# process restarted instead of taking the box down with it.
+MemoryMax=300M
+
+# The code is deployed read-only by the ubuntu user; the app writes only data/.
+Environment=PYTHONDONTWRITEBYTECODE=1
+ProtectSystem=strict
+ReadWritePaths=/opt/finance/data
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

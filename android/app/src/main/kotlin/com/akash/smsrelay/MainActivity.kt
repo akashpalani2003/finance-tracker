@@ -102,7 +102,9 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
         column.addView(caption("Sends each Canara Bank SMS to your finance tracker as it arrives, and the bank's " +
-            "chat messages within 15 minutes. If the Mac is asleep, messages wait on the phone and go across when it wakes."))
+            "chat messages within 15 minutes. Only debit and credit alerts are sent, with the balance and account digits " +
+            "removed; OTPs, login and passcode alerts never leave the phone. If the server can't be reached, messages " +
+            "wait on the phone and go across when it's back."))
 
         setup = body().also { column.addView(it) }
         grantSms = button("Allow reading bank SMS") {
@@ -123,12 +125,12 @@ class MainActivity : Activity() {
 
         column.addView(heading("History"))
         column.addView(button("Send last ${RelayRules.BACKFILL_DAYS} days for parser tuning") { confirmBackfill() })
-        column.addView(caption("The Mac only logs these, to learn the bank's real wording. Nothing is added to the tracker."))
+        column.addView(caption("The server only logs these, to learn the bank's real wording. Nothing is added to the tracker."))
         column.addView(button("Resend from a date…") { pickResendDate() })
-        column.addView(caption("Sends every bank SMS and chat message since that day again. The Mac ignores ones it already has."))
+        column.addView(caption("Sends every bank SMS and chat message since that day again. The server ignores ones it already has."))
 
         column.addView(heading("Settings"))
-        urlField = field("Tracker address (https://…ts.net)", InputType.TYPE_TEXT_VARIATION_URI).also { column.addView(it) }
+        urlField = field("Tracker address (https://…)", InputType.TYPE_TEXT_VARIATION_URI).also { column.addView(it) }
         tokenField = field("Token", InputType.TYPE_TEXT_VARIATION_PASSWORD).also { column.addView(it) }
         sendersField = field("Bank sender ids, comma-separated", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).also { column.addView(it) }
         column.addView(button("Save settings") { saveFields() })
@@ -220,7 +222,7 @@ class MainActivity : Activity() {
         thread {
             val reply = Api(prefs).test()
             val message = if (reply.outcome == RelayRules.Outcome.ADVANCE)
-                "Connected — the Mac accepted the token." else reply.description
+                "Connected — the server accepted the token." else reply.description
             runOnUiThread {
                 AlertDialog.Builder(this).setTitle("Test connection").setMessage(message)
                     .setPositiveButton("OK", null).show()
@@ -231,8 +233,9 @@ class MainActivity : Activity() {
     private fun confirmBackfill() {
         AlertDialog.Builder(this)
             .setTitle("Send history for tuning?")
-            .setMessage("Every SMS and chat message from the bank in the last ${RelayRules.BACKFILL_DAYS} days goes to the Mac, " +
-                "which only writes them to its capture log. OTPs never leave the phone, and nothing is added to the tracker.")
+            .setMessage("Every SMS and chat message from the bank in the last ${RelayRules.BACKFILL_DAYS} days goes to the server, " +
+                "which only writes them to its capture log. Only debit and credit alerts are sent, balances and account " +
+                "digits removed; OTPs and login alerts never leave the phone. Nothing is added to the tracker.")
             .setPositiveButton("Send") { _, _ ->
                 prefs.backfillStatus = "Queued…"
                 Jobs.backfill(this)
@@ -250,7 +253,7 @@ class MainActivity : Activity() {
             }
             AlertDialog.Builder(this)
                 .setTitle("Resend from ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(start.time)}?")
-                .setMessage("Bank SMS and chat messages from that day onwards will be sent again. Ones the Mac already has are ignored; " +
+                .setMessage("Bank SMS and chat messages from that day onwards will be sent again. Ones the server already has are ignored; " +
                     "new ones are added to the tracker, held for your ✓ while sms_review_all is on.")
                 .setPositiveButton("Resend") { _, _ ->
                     prefs.rewindTo(start.timeInMillis)

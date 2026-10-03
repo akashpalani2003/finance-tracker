@@ -37,8 +37,8 @@ object Jobs {
 
     /**
      * The safety net: every 15 minutes (Android's minimum), and across reboots.
-     * This is what delivers everything that queued while the Mac was asleep,
-     * within a quarter of an hour of it waking.
+     * This is what delivers everything that queued while the server was unreachable,
+     * within a quarter of an hour of it coming back.
      */
     fun ensurePeriodic(context: Context) {
         if (scheduler(context).getPendingJob(PERIODIC) != null) return

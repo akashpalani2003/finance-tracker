@@ -2,8 +2,8 @@ package com.akash.smsrelay
 
 /**
  * Every decision the relay makes that doesn't need a phone to test: which
- * messages are the bank's, which must never leave the phone, and what a server
- * reply means for the cursor.
+ * messages are the bank's, which may leave the phone and in what form, and what
+ * a server reply means for the cursor.
  *
  * Kept free of Android and org.json on purpose, so it runs as a plain JVM test.
  */
@@ -30,29 +30,75 @@ object RelayRules {
 
     /** What the drain does after one POST. */
     enum class Outcome {
-        /** The Mac has it (created, captured, ignored or already seen) — move on. */
+        /** The server has it (created, captured, ignored or already seen) — move on. */
         ADVANCE,
 
         /** The message itself was refused. Skip it so it can't block the queue forever. */
         SKIP,
 
-        /** Mac asleep, Tailscale off, a timeout, a 5xx — try again on the next trigger. */
+        /** No connection, a timeout, a 5xx — try again on the next trigger. */
         RETRY,
 
         /** Token, URL or server setup is wrong. Retrying changes nothing until it's fixed. */
         STOP,
     }
 
-    // Only what is a live credential. Everything else from the bank is the Mac's
-    // to judge — parser.should_skip already ignores promos and AutoPay notices.
+    // The tracker lives on a public server, so the phone decides what reaches it
+    // rather than trusting the server to discard things. Two gates, both needed:
+    //
+    // 1. An allow-list. Only a message that moves money — an amount *and* a word
+    //    saying which way — is sent at all. Login alerts, passcode and MPIN
+    //    resets, service notices: none of them is a transaction, and each says
+    //    when he uses his bank, so they never leave the phone. A new Canara
+    //    wording without either part stays here too; that row gets typed by hand
+    //    until the rule learns it.
+    private val AMOUNT = Regex("""(?:INR|Rs\.?|₹)\s*\d[\d,]*(?:\.\d{1,2})?""", RegexOption.IGNORE_CASE)
+    private val MOVEMENT = Regex(
+        """\b(?:Dr|Cr)\b\.?|\b(?:debited|credited|withdrawn|deposited|transferred|sent|received|paid|debit|credit)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isMoneyMovement(body: String?): Boolean =
+        body != null && AMOUNT.containsMatchIn(body) && MOVEMENT.containsMatchIn(body)
+
+    // 2. A never-send list that wins even over a money message: anything that is,
+    //    or talks about, a live credential. None of the 65 real transaction
+    //    alerts so far contains any of these.
     private val CREDENTIAL = listOf(
         Regex("""\bOTP\b""", RegexOption.IGNORE_CASE),
         Regex("""one\s*time\s*password""", RegexOption.IGNORE_CASE),
         Regex("""verification\s+code""", RegexOption.IGNORE_CASE),
+        Regex("""\bcode\s+is\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bM?PIN\b""", RegexOption.IGNORE_CASE),
+        Regex("""pass\s*code|password""", RegexOption.IGNORE_CASE),
+        Regex("""\bCVV\b""", RegexOption.IGNORE_CASE),
+        Regex("""do\s+not\s+share""", RegexOption.IGNORE_CASE),
     )
 
     fun carriesCredential(vararg texts: String?): Boolean =
         texts.any { text -> text != null && CREDENTIAL.any { it.containsMatchIn(text) } }
+
+    /** The one gate every send path goes through: live SMS, chat, and history. */
+    fun mayLeavePhone(body: String?): Boolean =
+        !body.isNullOrEmpty() && isMoneyMovement(body) && !carriesCredential(body)
+
+    // What's taken out of a message that may leave: the balance, which nothing in
+    // the tracker uses, and the digits of every masked account (the sender's too,
+    // in NEFT credits). Amount, date, payee and UPI ref stay — the tracker parses
+    // and de-duplicates on them. The server's parser.redact is the same rule and
+    // runs again on arrival; the tests pin both to the same samples.
+    private val BALANCE = Regex(
+        """(?:Total\s+)?(?:Avail(?:able)?|Avl)?\.?\s*\bbal(?:ance)?\.?\s*(?:is\s+)?:?\s*(?:INR|Rs\.?|₹)\s*\d[\d,]*(?:\.\d{1,2})?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MASKED_ACCOUNT = Regex("""(?<![A-Za-z0-9*])([Xx*]{2,})(\d{3,6})(?!\d)""")
+    private val WHITESPACE = Regex("""\s+""")
+
+    fun redact(body: String): String {
+        val noBalance = BALANCE.replace(body, " Bal ****")
+        val noAccount = MASKED_ACCOUNT.replace(noBalance) { it.groupValues[1] + "*".repeat(it.groupValues[2].length) }
+        return WHITESPACE.replace(noAccount, " ").trim()
+    }
 
     /** "CANBNK, canara ,," -> ["CANBNK", "canara"] */
     fun splitList(raw: String?): List<String> =
@@ -67,7 +113,7 @@ object RelayRules {
      * rotate their prefix and suffix (AD-CANBNK-S, JD-CANBNK-S) and its chat
      * messages come from canara_bank_rl0i4xa6_agent@rbm.goog, so both sides are
      * reduced to letters and digits first — exactly as sms_ingest.sender_allowed
-     * does on the Mac. A blank entry matches nothing, not everything.
+     * does on the server. A blank entry matches nothing, not everything.
      */
     fun isBankSender(sender: String?, senders: List<String>): Boolean {
         if (sender.isNullOrBlank()) return false
@@ -96,7 +142,7 @@ object RelayRules {
             // 403 bad token, 404/405 wrong URL or an old server, 503 ingest off or
             // unconfigured. Skipping here would advance past every message.
             httpStatus in 400..499 || httpStatus == 503 -> Outcome.STOP
-            else -> Outcome.RETRY                              // 5xx: Tailscale serve up, uvicorn down
+            else -> Outcome.RETRY                              // 5xx: Caddy up, the tracker down
         }
     }
 
@@ -107,18 +153,18 @@ object RelayRules {
 
     /** What to tell him when a drain stops, in words rather than a status code. */
     fun describe(httpStatus: Int?, responseBody: String?): String = when {
-        httpStatus == null -> "Can't reach the Mac — is it awake, and is Tailscale on?"
-        httpStatus == 403 -> "The Mac rejected the token. Pair again or check sms_ingest_token."
-        httpStatus == 503 -> "SMS import is off or has no token on the Mac (${snippet(responseBody)})."
-        httpStatus == 404 || httpStatus == 405 ->
-            "That URL has no /api/sms — check the address, or restart ./run.sh on the Mac."
+        httpStatus == null -> "Can't reach the tracker server — check the phone's internet connection."
+        httpStatus == 403 -> "The server rejected the token. Pair again or check sms_ingest_token."
+        httpStatus == 503 -> "SMS import is off or has no token on the server (${snippet(responseBody)})."
+        httpStatus == 404 || httpStatus == 405 -> "That URL has no /api/sms — check the address."
+        httpStatus == 502 || httpStatus == 504 -> "The server is up but the tracker isn't answering — it will retry."
         httpStatus in 200..299 -> "The URL answered, but not like the tracker. Check the address."
         else -> "HTTP $httpStatus: ${snippet(responseBody)}"
     }
 
     private fun snippet(body: String?): String = body.orEmpty().trim().take(120)
 
-    /** "https://mac.tail1234.ts.net/" -> "https://mac.tail1234.ts.net"; bare hosts get https. */
+    /** "https://203.0.113.10/" -> "https://203.0.113.10"; bare hosts get https. */
     fun normalizeUrl(raw: String?): String {
         var url = raw.orEmpty().trim().trimEnd('/')
         if (url.isEmpty()) return url
