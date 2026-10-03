@@ -440,18 +440,44 @@ Everything machine-specific stays off GitHub:
 
 ### Deploying a change
 
-```bash
-./.venv/bin/python -m pytest -q && ./scripts/deploy.sh
-```
+**Push to `main`.** [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) then runs on
+GitHub's machine, and the live server only ever runs a commit that's on GitHub:
+1. runs the backend tests on Python 3.12, the server's version (**a failing test means no deploy**);
+2. builds the frontend there, so the 1 GB server never needs Node;
+3. sends `backend/` (no tests), `frontend/dist`, `deploy/` and the commit id to the server as one
+   tarball. Nothing in `data/` is ever part of a deploy;
+4. the server installs it with `deploy/remote-install.sh`, which reinstalls Python packages only if
+   `requirements-server.txt` changed, restarts the app and waits until it answers.
 
-Run the tests first; the server has no test dependencies. `deploy.sh`:
-- builds the frontend
-- rsyncs `backend/` (no tests or caches), `frontend/dist` and `deploy/`; nothing in `data/`
-  is ever sent
-- reinstalls Python packages only if `requirements-server.txt` changed
-- restarts the app and waits until it answers
+A deploy takes 2–3 minutes and uses a few of the 2,000 free Actions minutes a private repo gets
+each month. The commit that's live is in `/opt/finance/DEPLOYED_COMMIT`.
 
-It takes about 10 seconds.
+**The deploy key can only deliver a release.** Its public half is in the server's
+`authorized_keys` as `restrict,command="/opt/finance/deploy/ci-receive.sh"`, so it gets no shell
+and no other command. [`ci-receive.sh`](deploy/ci-receive.sh) refuses anything that isn't a
+tarball of exactly those folders, under 20 MB, with no links. The server's SSH host key is
+pinned in the workflow's secrets. The repository needs:
+
+| Setting | Kind | What |
+|---|---|---|
+| `DEPLOY_HOST` | secret | the server's IP |
+| `DEPLOY_SSH_KEY` | secret | private half of the deploy key |
+| `DEPLOY_KNOWN_HOSTS` | secret | the server's host-key line |
+| `DEPLOY_LIVE` | variable | `true` to let pushes deploy to the live app |
+
+**Run workflow** (Actions tab) deploys by hand, to the live app or to **staging**. Staging is a
+second copy at `/opt/finance-staging` on `127.0.0.1:8001`, with its own venv and its own copy
+of the data. It isn't public, so it's for checking a deploy against the live app before
+switching.
+
+**Rolling back:**
+- re-run an older successful run in the Actions tab, or
+- on the server, run `bash /opt/finance/deploy/rollback.sh` to list the last three releases,
+  then `… rollback.sh <commit>` to go back to one.
+
+**If GitHub Actions is down,** `./scripts/deploy.sh` does the same from the Mac in about 10
+seconds. It still only deploys a commit that's on GitHub's `main`, and refuses uncommitted or
+unpushed work.
 
 **If the IP certificate ever can't be issued,** use a hostname instead. In `finance.env`, set
 `FINANCE_SITE=<ip-with-dashes>.sslip.io` and `FINANCE_TLS=name`, then run
@@ -482,7 +508,8 @@ Details:
 - **The server snapshot** is taken with `sqlite3 .backup`, checked with `integrity_check`
   before it's kept, and stored alongside the latest `config.json`. It protects against
   mistakes (a bad delete, a bug), not against losing the server.
-- **The Mac's copy is the one outside Oracle**, so losing the server loses at most a day.
+- **The Mac's copy is the one outside Oracle.** Each pull asks the server for a fresh snapshot
+  first, so the copy is current as of that pull, and losing the server loses at most a day.
   The Mac's pull is installed with `./scripts/pull_backup.sh --install`. That copies the
   script outside `~/Desktop` (launchd can't read there; see below) and loads a launchd job.
 - **The group Splitwise app** on the same server is backed up the same way, at 21:00 into

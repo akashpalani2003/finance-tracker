@@ -1,7 +1,13 @@
 #!/bin/bash
-# Build on the Mac and push the tracker to its Oracle server.
+# The manual fallback for deploying the tracker to its Oracle server. Normally a
+# push to main deploys by itself (.github/workflows/deploy.yml); use this when
+# GitHub Actions is down.
 #
 #   ./scripts/deploy.sh
+#
+# Like the workflow, it only deploys a commit that is on GitHub's main: it
+# refuses to run with uncommitted changes or with a HEAD that isn't on
+# origin/main, so the server never runs code GitHub doesn't have.
 #
 # The server is too small to build the frontend (and doesn't need Node at all),
 # so it's built here and only the result goes over: backend/ without tests or
@@ -26,6 +32,17 @@ source "$ENV_FILE"
 KEY="${FINANCE_SSH_KEY:-$HOME/.ssh/oracle_vm}"
 SSH="ssh -i $KEY -o BatchMode=yes"
 
+git fetch -q origin main
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Uncommitted changes — commit and push to main first (that also deploys it)." >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor HEAD origin/main; then
+  echo "HEAD ($(git rev-parse --short HEAD)) isn't on GitHub's main — push it first." >&2
+  exit 1
+fi
+COMMIT=$(git rev-parse HEAD)
+
 (cd frontend && npm run build --silent >/dev/null)
 echo "frontend built"
 
@@ -47,4 +64,4 @@ if ! $SSH "$FINANCE_HOST" 'test -x /opt/finance/.venv/bin/python'; then
   echo "then run this script again."
   exit 1
 fi
-$SSH "$FINANCE_HOST" bash /opt/finance/deploy/remote-install.sh
+$SSH "$FINANCE_HOST" bash /opt/finance/deploy/remote-install.sh live "$COMMIT"

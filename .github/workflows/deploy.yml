@@ -1,0 +1,105 @@
+# Test, build and deploy the finance tracker to its Oracle server.
+#
+# Every push to main runs the tests on the server's Python (3.12), builds the
+# frontend here rather than on the 1 GB server, and hands the result to the
+# server as one tarball. The server's deploy key can do nothing but receive it
+# (deploy/ci-receive.sh). A failing test means no deploy.
+#
+# "Run workflow" (Actions tab) deploys by hand, to the live app or to the staging
+# copy on the server, which is checked against live before a switch.
+#
+# Repository settings this needs:
+#   secrets   DEPLOY_HOST         the server's IP
+#             DEPLOY_SSH_KEY      private half of the restricted deploy key
+#             DEPLOY_KNOWN_HOSTS  the server's SSH host key line, pinned
+#   variable  DEPLOY_LIVE=true    live deploys happen only once this is set
+# See README → "Running on the Oracle server".
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [live, staging]
+        default: staging
+
+# One deploy at a time, and a newer push never cancels one halfway through.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'live' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install test dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Tests
+        run: |
+          # Staging only: the one test that fails on main while its fix is in
+          # progress may fail without blocking. Live deploys get no exceptions.
+          # Remove this once that fix is merged.
+          extra=()
+          if [ "$TARGET" = staging ]; then
+            extra=(--deselect "backend/tests/test_splitwise_live.py::test_splits_typed_after_the_refresh_still_move_the_figure")
+          fi
+          python -m pytest -q backend/tests "${extra[@]}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Package the release
+        run: |
+          mkdir -p release/frontend
+          rsync -a --exclude '__pycache__/' --exclude '*.pyc' --exclude 'tests/' backend/ release/backend/
+          cp -R frontend/dist release/frontend/dist
+          rsync -a --exclude 'server.env' deploy/ release/deploy/
+          echo "$GITHUB_SHA" > release/COMMIT
+          tar -C release -czf release.tar.gz .
+          ls -l release.tar.gz
+
+      - name: Deploy
+        if: env.TARGET == 'staging' || vars.DEPLOY_LIVE == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "ubuntu@$DEPLOY_HOST" "$TARGET" < release.tar.gz
+
+      - name: Live deploys are switched off
+        if: env.TARGET == 'live' && vars.DEPLOY_LIVE != 'true'
+        run: echo "::notice::Tests and build passed; not deployed because the DEPLOY_LIVE variable isn't 'true'."

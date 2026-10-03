@@ -1,6 +1,7 @@
 #!/bin/bash
-# Copy the tracker server's daily backups to this Mac: the one copy that lives
-# outside Oracle, so even losing both Oracle servers loses nothing.
+# Copy the tracker server's backups to this Mac: the one copy that lives outside
+# Oracle. Each run takes a fresh snapshot first, so losing the server costs at
+# most the time since the last pull.
 #
 #   ./scripts/pull_backup.sh            # pull now
 #   ./scripts/pull_backup.sh --install  # and every day at 22:00 from now on
@@ -60,7 +61,11 @@ done
 KEY="${FINANCE_SSH_KEY:-$HOME/.ssh/oracle_vm}"
 
 mkdir -p "$DEST"
-rsync -a -e "ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=20" \
-  "$FINANCE_HOST:/var/backups/finance/" "$DEST/"
+SSH="ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=20"
+# A fresh snapshot first, so this copy is current as of now rather than of the
+# server's 03:00 run. It's the same job (deploy/backup.sh: sqlite3 .backup plus an
+# integrity check); it refreshes today's file and leaves the other 13 alone.
+$SSH "$FINANCE_HOST" 'sudo systemctl start finance-backup.service'
+rsync -a -e "$SSH" "$FINANCE_HOST:/var/backups/finance/" "$DEST/"
 ls -1 "$DEST"/finance-*.db | sort -r | tail -n +$((KEEP + 1)) | while read -r old; do rm -- "$old"; done
 echo "$(date '+%F %T') pulled; newest: $(ls -1 "$DEST"/finance-*.db | sort -r | head -1)"
