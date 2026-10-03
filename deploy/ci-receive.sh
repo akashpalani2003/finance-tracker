@@ -2,7 +2,9 @@
 # The only thing GitHub Actions' deploy key can run on the server.
 #
 # The key's authorized_keys line is
-#   restrict,command="/opt/finance/deploy/ci-receive.sh" ssh-ed25519 … finance-tracker-ci
+#   restrict,command="/bin/bash /opt/finance/deploy/ci-receive.sh" ssh-ed25519 … finance-tracker-ci
+# (run through bash, so a deploy that changes this file's mode can never lock
+# the next one out)
 # so whoever holds it gets no shell, no forwarding and no other command: they can
 # hand over one release tarball on stdin, and name where it goes ("live" or
 # "staging") as the ssh command. Everything else is refused.

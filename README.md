@@ -453,7 +453,7 @@ A deploy takes 2–3 minutes and uses a few of the 2,000 free Actions minutes a 
 each month. The commit that's live is in `/opt/finance/DEPLOYED_COMMIT`.
 
 **The deploy key can only deliver a release.** Its public half is in the server's
-`authorized_keys` as `restrict,command="/opt/finance/deploy/ci-receive.sh"`, so it gets no shell
+`authorized_keys` as `restrict,command="/bin/bash /opt/finance/deploy/ci-receive.sh"`, so it gets no shell
 and no other command. [`ci-receive.sh`](deploy/ci-receive.sh) refuses anything that isn't a
 tarball of exactly those folders, under 20 MB, with no links. The server's SSH host key is
 pinned in the workflow's secrets. The repository needs:
