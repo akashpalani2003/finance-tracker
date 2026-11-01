@@ -25,6 +25,7 @@ export default function App() {
   const [pending, setPending] = useState([]);
   const [offline, setOffline] = useState(null);   // { snapshotAt } when unreachable
   const [syncing, setSyncing] = useState(false);  // a Splitwise import is in flight
+  const [pricing, setPricing] = useState(false);   // a fund price refresh is in flight
   // Set when the figure on the card came from the group app itself
   const [splitwiseFromApp, setSplitwiseFromApp] = useState(null);
   const [confirming, setConfirming] = useState(false);  // "still matches" in flight
@@ -334,6 +335,66 @@ export default function App() {
       showToast("ok", `${what} valued at ${formatINRWhole(value)}`);
     } catch (e) {
       showToast("error", `Could not save value: ${e.message}`);
+    }
+  };
+
+  // Mutual-fund values come from the funds' public daily prices, refreshed weekly
+  // by the server. This is the "do it now" button.
+  const syncFundPrices = async () => {
+    setPricing(true);
+    try {
+      const result = await api.syncFundPrices();
+      await refresh();
+      const priced = result.funds.length;
+      const left = result.unresolved.length;
+      showToast(
+        left || result.errors.length ? "error" : "ok",
+        `Priced ${priced} fund${priced === 1 ? "" : "s"}` +
+          (left ? ` · ${left} need a scheme code` : "") +
+          (result.errors.length ? ` · ${result.errors.length} failed` : "")
+      );
+    } catch (e) {
+      showToast("error", `Could not update prices: ${e.message}`);
+    } finally {
+      setPricing(false);
+    }
+  };
+
+  // Correct what the prices are worked out from: the exact units held (read off
+  // Groww) or, for a fund the search couldn't place, its scheme code.
+  const fixFund = async (instrument, units) => {
+    const what = units == null ? "scheme code" : "exact units";
+    const entered = window.prompt(
+      units == null
+        ? `Enter the public scheme code for ${instrument}.\n\nFind it at mfapi.in (search the fund name).`
+        : `How many units of ${instrument} do you hold?\n\n` +
+            `Read it off Groww. Leave blank to go back to estimating.\n` +
+            `Currently: ${units ? units.toFixed(3) : "estimated"}`,
+      ""
+    );
+    if (entered === null) return;
+    const body = { instrument };
+    const number = Number(entered.replace(/[^0-9.]/g, ""));
+    if (units == null) {
+      if (!Number.isInteger(number) || number <= 0) {
+        showToast("error", "That doesn't look like a scheme code");
+        return;
+      }
+      body.scheme_code = number;
+    } else if (entered.trim() === "") {
+      body.clear_units = true;
+    } else if (Number.isFinite(number) && number > 0) {
+      body.units = number;
+    } else {
+      showToast("error", "That doesn't look like a number");
+      return;
+    }
+    try {
+      await api.setFundScheme(body);
+      await refresh();
+      showToast("ok", `${instrument}: ${what} saved`);
+    } catch (e) {
+      showToast("error", `Could not save: ${e.message}`);
     }
   };
 
@@ -660,7 +721,13 @@ export default function App() {
         </>
       )}
       {tab === "insights" && (
-        <Insights stats={stats} onValueInvestment={updateInvestmentValue} />
+        <Insights
+          stats={stats}
+          onValueInvestment={updateInvestmentValue}
+          onSyncPrices={syncFundPrices}
+          pricing={pricing}
+          onFixFund={fixFund}
+        />
       )}
       {tab === "recurring" && (
         <Recurring

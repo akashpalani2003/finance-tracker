@@ -23,7 +23,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import config, db, notification_capture, sms_ingest, splitwise_sync
+from backend import config, db, nav_sync, notification_capture, sms_ingest, splitwise_sync
 from backend.config import PROJECT_ROOT
 
 # How often the loop below wakes to ask whether the daily run is owed. Short
@@ -43,13 +43,15 @@ async def lifespan(_app: FastAPI):
     default. Existing tests build TestClient(app) without a `with`, so lifespan
     never runs under pytest either; the mode check is the second guard.
     """
-    task = None
+    tasks = []
     if config.splitwise_sync_mode() == "live" and config.splitwise_api_url():
-        task = asyncio.ensure_future(_splitwise_poll())
+        tasks.append(asyncio.ensure_future(_splitwise_poll()))
+    if config.mf_nav_sync_mode() == "live":
+        tasks.append(asyncio.ensure_future(_nav_poll()))
     try:
         yield
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
@@ -83,6 +85,35 @@ async def _splitwise_poll() -> None:
         except Exception:                               # noqa: BLE001
             pass
         await asyncio.sleep(SYNC_TICK_SECONDS)
+
+
+async def _nav_poll() -> None:
+    """The weekly mutual-fund price refresh, on the same ticking loop as above
+    and for the same reasons: compare against the wall clock rather than sleeping
+    until Sunday, run immediately on start as the catch-up, never raise."""
+    while True:
+        try:
+            await asyncio.to_thread(_nav_sync_if_due)
+        except asyncio.CancelledError:
+            raise
+        except Exception:                               # noqa: BLE001
+            pass
+        await asyncio.sleep(SYNC_TICK_SECONDS)
+
+
+def _nav_sync_if_due() -> Optional[dict]:
+    conn = db.get_conn()
+    try:
+        due = nav_sync.is_due(
+            datetime.now(),
+            db.get_state(conn, nav_sync.LAST_SYNC_KEY),
+            db.get_state(conn, nav_sync.LAST_ATTEMPT_KEY),
+            config.mf_nav_sync_weekday(),
+            config.mf_nav_sync_at(),
+        )
+        return nav_sync.sync(conn) if due else None
+    finally:
+        conn.close()
 
 
 def _splitwise_sync_if_due() -> Optional[dict]:
@@ -513,6 +544,55 @@ def confirm_splitwise(body: ConfirmSplitwiseBody):
         position = db.current_splitwise(conn)
         anchor = db.set_splitwise(conn, position)
         return {"splitwise": db.current_splitwise(conn), "anchor": anchor}
+    finally:
+        conn.close()
+
+
+class FundSchemeBody(BaseModel):
+    instrument: str
+    scheme_code: Optional[int] = None     # the public scheme this fund's price comes from
+    units: Optional[float] = None         # exact units held, read off the fund app
+    units_as_of: Optional[str] = None     # the date those units were true; defaults to today
+    clear_units: bool = False             # go back to estimating units from purchases
+
+
+@app.post("/api/investments/nav-sync")
+def sync_fund_prices():
+    """Price the mutual funds now, rather than waiting for the weekly run.
+
+    Runs even when the weekly schedule is off — pressing the button is the user
+    asking for it. A total failure is a 502 so the UI says so; a partial one
+    returns normally with the errors listed.
+    """
+    conn = db.get_conn()
+    try:
+        result = nav_sync.sync(conn)
+    finally:
+        conn.close()
+    if result["status"] == "error":
+        raise HTTPException(502, "; ".join(result["errors"]) or "price sync failed")
+    return result
+
+
+@app.post("/api/investments/scheme")
+def set_fund_scheme(body: FundSchemeBody):
+    """Pin a fund to a price scheme and/or give its exact units, then re-price it."""
+    instrument = body.instrument.strip()
+    if not instrument:
+        raise HTTPException(400, "instrument is required")
+    if body.units is not None and body.units < 0:
+        raise HTTPException(400, "units cannot be negative")
+    _validate(None, None, body.units_as_of)
+    conn = db.get_conn()
+    try:
+        known = conn.execute(
+            "SELECT 1 FROM transactions WHERE category = ? AND instrument = ? LIMIT 1",
+            (nav_sync.MF_CATEGORY, instrument)).fetchone()
+        if not known:
+            raise HTTPException(404, f"no mutual fund called {instrument!r}")
+        nav_sync.save_scheme(conn, instrument, body.scheme_code, body.units,
+                             body.units_as_of, body.clear_units)
+        return nav_sync.sync(conn)
     finally:
         conn.close()
 

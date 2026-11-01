@@ -129,6 +129,16 @@ DEFAULT_SPLITWISE_SYNC_MODE = "off"
 # fixed time would quietly skip whole days.
 DEFAULT_SPLITWISE_SYNC_AT = "21:00"
 
+# Mutual-fund prices (NAV) pulled from the public AMFI-backed mfapi.in, turning
+# units held into a value without typing it in. Off until switched on; weekly,
+# because a fund moves little enough week to week that a Sunday figure (Friday's
+# closing NAV) is plenty. Override in data/config.json:
+#   {"mf_nav_sync_mode": "live", "mf_nav_sync_day": "sunday", "mf_nav_sync_at": "10:00"}
+DEFAULT_MF_NAV_SYNC_MODE = "off"
+DEFAULT_MF_NAV_SYNC_DAY = "sunday"
+DEFAULT_MF_NAV_SYNC_AT = "10:00"
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
 # Hold every imported row in the review strip until it's confirmed by hand,
 # not just the ones that look like a duplicate. needs_review already keeps a row
 # out of every balance and chart, so this makes the import observable without
@@ -281,6 +291,35 @@ def splitwise_sync_at():
         return DEFAULT_SPLITWISE_SYNC_AT
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         return DEFAULT_SPLITWISE_SYNC_AT
+    return "%02d:%02d" % (hour, minute)
+
+
+def mf_nav_sync_mode():
+    """'live' or 'off' — see DEFAULT_MF_NAV_SYNC_MODE."""
+    return load_user_config().get("mf_nav_sync_mode", DEFAULT_MF_NAV_SYNC_MODE)
+
+
+def mf_nav_sync_weekday():
+    """Weekday number (Monday=0) the weekly price refresh runs on.
+
+    Falls back to the default on anything unrecognised, for the same reason as
+    splitwise_sync_at: this is read inside the poll loop.
+    """
+    name = str(load_user_config().get("mf_nav_sync_day", DEFAULT_MF_NAV_SYNC_DAY)).strip().lower()
+    if name not in WEEKDAYS:
+        name = DEFAULT_MF_NAV_SYNC_DAY
+    return WEEKDAYS.index(name)
+
+
+def mf_nav_sync_at():
+    """Local "HH:MM" the weekly price refresh runs at (default on a bad value)."""
+    value = str(load_user_config().get("mf_nav_sync_at", DEFAULT_MF_NAV_SYNC_AT))
+    try:
+        hour, minute = (int(part) for part in value.split(":", 1))
+    except ValueError:
+        return DEFAULT_MF_NAV_SYNC_AT
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return DEFAULT_MF_NAV_SYNC_AT
     return "%02d:%02d" % (hour, minute)
 
 

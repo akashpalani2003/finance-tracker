@@ -41,7 +41,7 @@ function ChartCard({ title, children, id }) {
   );
 }
 
-export default function Insights({ stats, onValueInvestment }) {
+export default function Insights({ stats, onValueInvestment, onSyncPrices, pricing, onFixFund }) {
   if (!stats) return <div className="panel">Loading…</div>;
   const {
     monthly, categories, daily, top,
@@ -334,6 +334,32 @@ export default function Insights({ stats, onValueInvestment }) {
           {/* Same columns as the by-type table above, one level down: a fund can
               be valued on its own, and an unvalued one counts at cost rather
               than dragging its category's total to zero. */}
+          {onSyncPrices && investments.holdings.some((h) => h.type === "Mutual Funds") && (
+            <p className="chart-note">
+              Mutual fund values come from each fund's published daily price
+              {investments.prices?.mode === "live" ? ", refreshed every week" : ""}.{" "}
+              {investments.prices?.last_synced_at
+                ? `Last updated ${formatDay(investments.prices.last_synced_at.slice(0, 10))}. `
+                : "Not updated yet. "}
+              <button className="link-btn" onClick={onSyncPrices} disabled={pricing}>
+                {pricing ? "updating…" : "update prices now"}
+              </button>
+              {investments.prices?.last_error && (
+                <span className="valued-at">{investments.prices.last_error}</span>
+              )}
+              {investments.prices?.unresolved?.length > 0 && (
+                <span className="valued-at">
+                  Couldn't match a price for:{" "}
+                  {investments.prices.unresolved.map((name) => (
+                    <button key={name} className="link-btn"
+                            onClick={() => onFixFund(name, null)}>
+                      {name}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </p>
+          )}
           <table className="value-table">
             <thead>
               <tr>
@@ -365,6 +391,20 @@ export default function Insights({ stats, onValueInvestment }) {
                           {formatINRWhole(h.value)}
                           {h.valued_at && (
                             <span className="valued-at">as of {formatDay(h.valued_at)}</span>
+                          )}
+                          {h.units != null && (
+                            <span className="valued-at">
+                              {h.units_exact ? "" : "≈ "}{h.units.toFixed(3)} units
+                              {onFixFund && (
+                                <>
+                                  {" · "}
+                                  <button className="link-btn"
+                                          onClick={() => onFixFund(h.instrument, h.units_exact ? h.units : 0)}>
+                                    set exact
+                                  </button>
+                                </>
+                              )}
+                            </span>
                           )}
                         </>
                       )}

@@ -118,6 +118,15 @@ export const confirmTransactions = (ids) => send("/transactions/confirm", "POST"
 
 export const setInvestmentValue = (body) => send("/investments/value", "POST", body);
 
+// Fund prices: the server walks every mutual fund's price history, so it gets the
+// long timeout. Not named get* for the same reason as the Splitwise sync.
+export const syncFundPrices = () =>
+  send("/investments/nav-sync", "POST", {}, SLOW_TIMEOUT_MS);
+
+// Pin a fund to its price scheme and/or give its exact units; re-prices on save.
+export const setFundScheme = (body) =>
+  send("/investments/scheme", "POST", body, SLOW_TIMEOUT_MS);
+
 export const getStats = (month) => request(`/stats?month=${encodeURIComponent(month)}`);
 
 // ---------------------------------------------------------------------------

@@ -216,6 +216,17 @@ only the market can move it — and each type carries the date it was last value
 number says so. Anything you haven't valued reads *not valued* rather than ₹0, and the
 portfolio total below the table counts only the types you have valued, on both sides.
 
+**Mutual funds can value themselves.** Groww has no feed to read your holdings from, but
+every fund's daily price (NAV) is public, and the tracker already knows what you put into
+each fund. So it works out your units from your purchases (amount ÷ the NAV on that day)
+and values them at the latest NAV, from the free api.mfapi.in. It runs once a week (Sunday
+10:00 by default, so it picks up Friday's closing price) and the **update prices now** link
+under Holdings does it on demand. Units are an estimate, a fraction of a percent off the
+Groww figure, so each fund has a *set exact* link to type the units from Groww once; buys
+after that are added on top. A fund the search can't place with certainty is listed for you
+to give its scheme code rather than guessed at. A purchase newer than the latest published
+price counts at cost until the next run. Off by default: set `mf_nav_sync_mode` to `live`.
+
 A valuation records an observation, not a transaction. It never touches your balance,
 Expenses, Splitwise or **Total invested** — that card stays as money you actually put in.
 
@@ -1323,6 +1334,8 @@ what you need — or create it from scratch with any of these:
 | `sms_ingest_token` | none | Shared secret the phone sends as the `X-Finance-Token` header. **Empty or unset disables the endpoint** — it fails closed rather than open. `pair_phone.sh` generates one. |
 | `sms_senders` | `["CANBNK", "Canara Bank"]` | Senders treated as bank alerts, matched ignoring case, spaces and punctuation — `CANBNK` finds every rotating `AD-`/`VM-`/`JD-…-S` SMS header, `Canara Bank` the bank's chat agent `canara_bank_…@rbm.goog`. A new entry also has to be added in the SMS Relay app's settings. |
 | `sms_review_all` | `false` | Hold **every** SMS-created row in the review strip until you ✓ it, not only the ones the parser wasn't sure of. `pair_phone.sh` turns it on for a new relay. |
+| `mf_nav_sync_mode` | `"off"` | `"live"` refreshes mutual-fund values from their public daily prices once a week. The *update prices now* link works either way. |
+| `mf_nav_sync_day` / `mf_nav_sync_at` | `"sunday"` / `"10:00"` | When the weekly price refresh runs (server's local time). A missed slot runs as soon as the server is back. |
 | `splitwise_api_url` | none | Base URL of the group Splitwise app's API. **Empty disables the import entirely.** |
 | `splitwise_user` | none | Which user in that app is you — your username, your display name, or the numeric id. A wrong one would import somebody else's shares, so nothing runs until it resolves. |
 | `splitwise_sync_mode` | `"off"` | `live` runs the daily import while the dashboard is up; `off` means only the **Sync** button imports anything. |

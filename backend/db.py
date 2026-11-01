@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 import uuid
@@ -9,6 +10,7 @@ from backend.config import (
     DB_PATH,
     DEFAULT_CATEGORIES,
     investment_categories,
+    mf_nav_sync_mode,
     at_source_categories,
     pinned_merchants,
     settlement_categories,
@@ -136,6 +138,17 @@ CREATE TABLE IF NOT EXISTS sync_state (
 CREATE TABLE IF NOT EXISTS import_dismissals (
     dedupe_hash TEXT PRIMARY KEY,
     dismissed_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- Which public scheme each mutual fund (by the `instrument` text on its rows) is,
+-- so its price can be looked up. units_override is the exact count read off the
+-- fund app, true on units_as_of; without it units are estimated from purchases.
+-- A new table, so CREATE TABLE IF NOT EXISTS covers existing databases.
+CREATE TABLE IF NOT EXISTS fund_schemes (
+    instrument TEXT PRIMARY KEY,
+    scheme_code INTEGER,
+    units_override REAL,
+    units_as_of TEXT
 );
 """
 
@@ -1496,6 +1509,14 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
         ).get("as_of_date")
         row["gain"] = None if row["value"] is None else row["value"] - row["invested"]
 
+    # What the last price refresh worked out per fund, so the table can show the
+    # units behind a value and whether they are exact or estimated.
+    priced = {f["instrument"]: f for f in _json_state(conn, "nav_funds", [])}
+    for row in holdings:
+        info = priced.get(row["instrument"])
+        row["units"] = info["units"] if info else None
+        row["units_exact"] = bool(info and info.get("exact"))
+
     # What each type is actually worth, against what was put into it. Types with
     # no valuation yet carry None rather than 0 — "not looked up" and "worth
     # nothing" are very different claims to make about someone's money.
@@ -1525,7 +1546,20 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
         # True when some types are valued and others aren't, so the UI can say
         # the total covers only part of the portfolio instead of quietly misleading.
         "partially_valued": any_valued and valued_cost != invested_total,
+        "prices": {
+            "mode": mf_nav_sync_mode(),
+            "last_synced_at": get_state(conn, "nav_last_sync"),
+            "last_error": get_state(conn, "nav_last_error") or None,
+            "unresolved": _json_state(conn, "nav_unresolved", []),
+        },
     }
+
+
+def _json_state(conn: sqlite3.Connection, key: str, default: Any) -> Any:
+    try:
+        return json.loads(get_state(conn, key) or "")
+    except (TypeError, ValueError):
+        return default
 
 
 def instrument_suggestions(conn: sqlite3.Connection, limit: int = 60) -> List[Dict[str, Any]]:
