@@ -5,6 +5,12 @@ import * as offline from "./offline.js";
 // responsive, long enough for a slow mobile link.
 const TIMEOUT_MS = 5000;
 
+// The Splitwise import walks every expense in the group app one request at a
+// time (~10 s today, and it grows), so it gets far longer than a normal call.
+// Cutting it off at 5 s reported "Mac unreachable" while the server was busily
+// finishing the import.
+const SLOW_TIMEOUT_MS = 60000;
+
 /** The server was unreachable (asleep, off, Tailscale down) — safe to queue. */
 export class ServerUnreachable extends Error {
   constructor(cause) {
@@ -29,11 +35,12 @@ let lastServedFromCache = null;
 export const getSnapshotAge = () => lastServedFromCache;
 
 async function request(path, options = {}) {
+  const { timeoutMs = TIMEOUT_MS, ...fetchOptions } = options;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   try {
-    res = await fetch(`/api${path}`, { ...options, signal: controller.signal });
+    res = await fetch(`/api${path}`, { ...fetchOptions, signal: controller.signal });
   } catch (e) {
     // Network error or abort: nothing answered. Distinct from a rejection.
     throw new ServerUnreachable(e);
@@ -60,11 +67,12 @@ async function request(path, options = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-const send = (path, method, body) =>
+const send = (path, method, body, timeoutMs) =>
   request(path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    timeoutMs,
   });
 
 export const getTransactions = (month) =>
@@ -100,11 +108,11 @@ export const confirmSplitwise = (acknowledgeHeld = false) =>
 
 // Not named get* on purpose: test_offline_cache scans api.js for getters and
 // pins each to the service worker's cache list, and a POST doesn't belong there.
-export const syncSplitwise = () => send("/splitwise/sync", "POST", {});
+export const syncSplitwise = () => send("/splitwise/sync", "POST", {}, SLOW_TIMEOUT_MS);
 
 // Named like the sync so test_offline_cache's _client_paths() doesn't read it as a
 // dashboard GET: it writes (it anchors the figure it reads).
-export const refreshSplitwiseFromApp = () => send("/splitwise/refresh", "POST", {});
+export const refreshSplitwiseFromApp = () => send("/splitwise/refresh", "POST", {}, SLOW_TIMEOUT_MS);
 
 export const confirmTransactions = (ids) => send("/transactions/confirm", "POST", { ids });
 
