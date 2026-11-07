@@ -165,7 +165,8 @@ def test_export_headers_and_filename(client):
     assert ".csv" in response.headers["content-disposition"]
     assert list(csv.reader(io.StringIO(response.text)))[0] == [
         "txn_date", "amount", "own_share", "direction", "counterparty",
-        "category", "instrument", "account", "note", "source", "created_at",
+        "category", "instrument", "quantity", "price", "account", "note", "source",
+        "created_at",
     ]
 
 

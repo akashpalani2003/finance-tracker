@@ -161,6 +161,20 @@ def _validate(amount: Optional[float], direction: Optional[str], txn_date: Optio
             raise HTTPException(400, "txn_date must be YYYY-MM-DD")
 
 
+def _validate_units(quantity: Optional[float], price: Optional[float],
+                    category: Optional[str]) -> None:
+    """Quantity and price describe units of an investment, so they need an
+    investment category and sane numbers. Both are optional."""
+    if quantity is None and price is None:
+        return
+    if quantity is not None and quantity <= 0:
+        raise HTTPException(400, "quantity must be greater than zero")
+    if price is not None and price < 0:
+        raise HTTPException(400, "price cannot be negative")
+    if category not in config.investment_categories():
+        raise HTTPException(400, "quantity and price only apply to an investment category")
+
+
 def _validate_split(amount: Optional[float], own_share: Optional[float]) -> None:
     """Check the split half of a transaction.
 
@@ -186,6 +200,10 @@ class TxnCreate(BaseModel):
     own_share: Optional[float] = None
     # The specific fund or stock, for investment categories.
     instrument: Optional[str] = None
+    # Shares or fund units bought (sold, on a credit) and the price of one. The
+    # amount stays the cash that moved: charges make it differ from quantity * price.
+    quantity: Optional[float] = None
+    price: Optional[float] = None
     # Remember counterparty -> category so the same merchant auto-fills next time.
     remember: bool = True
     # Supplied by the phone for entries queued while the Mac was unreachable, so a
@@ -202,6 +220,8 @@ class TxnUpdate(BaseModel):
     note: Optional[str] = None
     own_share: Optional[float] = None
     instrument: Optional[str] = None
+    quantity: Optional[float] = None
+    price: Optional[float] = None
     remember: bool = False
     # Confirming an SMS-imported row the parser wasn't sure about. Until this is
     # false the row is excluded from every balance and every chart.
@@ -297,6 +317,7 @@ def create_transaction(body: TxnCreate):
     txn_date = body.txn_date or date.today().isoformat()
     _validate(body.amount, body.direction, txn_date, allow_zero_amount=True)
     _validate_split(body.amount, body.own_share)
+    _validate_units(body.quantity, body.price, (body.category or "").strip() or None)
     if body.client_id is not None and not 1 <= len(body.client_id) <= 100:
         raise HTTPException(400, "client_id must be 1-100 characters")
     conn = db.get_conn()
@@ -312,6 +333,8 @@ def create_transaction(body: TxnCreate):
                 "note": body.note,
                 "own_share": body.own_share,
                 "instrument": body.instrument,
+                "quantity": body.quantity,
+                "price": body.price,
                 "client_id": body.client_id,
             },
         )
@@ -336,6 +359,14 @@ def patch_transaction(txn_id: int, body: TxnUpdate):
     fields = body.model_dump(exclude_unset=True, exclude={"remember"})
     conn = db.get_conn()
     try:
+        if fields.get("quantity") is not None or fields.get("price") is not None:
+            # The category the row will have once this lands: the one sent, else
+            # the one it already has.
+            stored = conn.execute("SELECT category FROM transactions WHERE id = ?",
+                                  (txn_id,)).fetchone()
+            _validate_units(fields.get("quantity"), fields.get("price"),
+                            fields["category"] if "category" in fields
+                            else (stored["category"] if stored else None))
         updated = db.update_transaction(conn, txn_id, fields)
         if not updated:
             raise HTTPException(404, "transaction not found")
@@ -692,7 +723,8 @@ def sync_splitwise():
 
 
 EXPORT_COLUMNS = ["txn_date", "amount", "own_share", "direction", "counterparty",
-                  "category", "instrument", "account", "note", "source", "created_at"]
+                  "category", "instrument", "quantity", "price", "account", "note", "source",
+                  "created_at"]
 
 
 @app.get("/api/export.csv")

@@ -695,6 +695,7 @@ export default function App() {
           instruments={instruments}
           recurring={recurring}
           investmentCategories={stats?.investment_categories ?? []}
+          unitCategories={stats?.unit_categories ?? []}
           atSourceCategories={stats?.at_source_categories ?? []}
           settlementCategories={stats?.settlement_categories ?? []}
           open={sheetOpen}

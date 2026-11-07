@@ -11,6 +11,7 @@ from backend.config import (
     DEFAULT_CATEGORIES,
     investment_categories,
     mf_nav_sync_mode,
+    unit_categories,
     at_source_categories,
     pinned_merchants,
     settlement_categories,
@@ -37,6 +38,11 @@ CREATE TABLE IF NOT EXISTS transactions (
     own_share REAL,
     -- The specific fund or stock within an investment category.
     instrument TEXT,
+    -- How many shares or fund units this row bought (or, on a credit, sold), and
+    -- the price of one. NULL = not recorded. `amount` stays the cash that moved,
+    -- which brokerage and duties make differ slightly from quantity * price.
+    quantity REAL,
+    price REAL,
     -- Which pot the money lives in: 'bank' or 'yulife'. Derived from the
     -- category when the row is written, then stored — see _account_for_category.
     account TEXT NOT NULL DEFAULT 'bank',
@@ -181,6 +187,10 @@ MIGRATIONS = [
      "ALTER TABLE transactions ADD COLUMN instrument TEXT"),
     ("transactions", "account",
      "ALTER TABLE transactions ADD COLUMN account TEXT NOT NULL DEFAULT 'bank'"),
+    ("transactions", "quantity",
+     "ALTER TABLE transactions ADD COLUMN quantity REAL"),
+    ("transactions", "price",
+     "ALTER TABLE transactions ADD COLUMN price REAL"),
     ("balance_checkpoints", "account",
      "ALTER TABLE balance_checkpoints ADD COLUMN account TEXT NOT NULL DEFAULT 'bank'"),
     # Existing rows anchor from the epoch with after_txn_id 0, so every prior
@@ -235,8 +245,8 @@ def insert_transaction(conn: sqlite3.Connection, txn: Dict[str, Any]) -> bool:
         """INSERT INTO transactions
            (txn_date, amount, direction, counterparty, account_last4, balance_after,
             ref, raw_text, source, dedupe_hash, category, note, own_share,
-            instrument, account, needs_review)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            instrument, account, needs_review, quantity, price)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             txn.get("txn_date"),
             txn.get("amount"),
@@ -254,6 +264,8 @@ def insert_transaction(conn: sqlite3.Connection, txn: Dict[str, Any]) -> bool:
             txn.get("instrument"),
             txn.get("account") or _account_for(txn.get("category"), txn.get("direction")),
             1 if txn.get("needs_review") else 0,
+            txn.get("quantity"),
+            txn.get("price"),
         ),
     )
     conn.commit()
@@ -322,6 +334,7 @@ def without_duplicate_label(note: Optional[str]) -> Optional[str]:
 UPDATABLE_FIELDS = {
     "txn_date", "amount", "direction", "counterparty",
     "category", "note", "own_share", "instrument", "needs_review",
+    "quantity", "price",
 }
 
 
@@ -1059,6 +1072,7 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
         # Shared with the UI so a queued offline entry is classified the same way
         # here and there, rather than the two drifting apart.
         "investment_categories": investment_categories(),
+        "unit_categories": unit_categories(),
         "yulife_categories": yulife_categories(),
         "at_source_categories": at_source_categories(),
         "settlement_categories": settlement_categories(),
@@ -1299,6 +1313,8 @@ def create_transaction(conn: sqlite3.Connection, txn: Dict[str, Any]) -> Dict[st
         "own_share": (0.0 if txn.get("own_share") is None and _settles(txn.get("category"))
                       else txn.get("own_share")),
         "instrument": (txn.get("instrument") or "").strip() or None,
+        "quantity": txn.get("quantity"),
+        "price": txn.get("price"),
         "source": "manual",
         "dedupe_hash": f"manual:{txn.get('client_id') or uuid.uuid4()}",
     }
@@ -1492,7 +1508,19 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
             f"""SELECT instrument,
                        COALESCE(category, 'Uncategorized') AS type,
                        COALESCE(SUM({placed}), 0) AS total,
-                       COUNT(*) AS count
+                       COUNT(*) AS count,
+                       -- Shares held and what was paid per share, only when every
+                       -- row of the holding recorded a quantity: a partial sum would
+                       -- understate the holding, and unknown is not zero.
+                       CASE WHEN COUNT(quantity) = COUNT(*) THEN
+                            SUM(CASE WHEN direction = 'debit' THEN quantity ELSE -quantity END)
+                       END AS quantity,
+                       CASE WHEN COUNT(quantity) = COUNT(*) THEN
+                            SUM(CASE WHEN direction = 'debit' THEN quantity ELSE 0 END)
+                       END AS bought_quantity,
+                       CASE WHEN COUNT(quantity) = COUNT(*) THEN
+                            SUM(CASE WHEN direction = 'debit' THEN {EFFECTIVE_AMOUNT} ELSE 0 END)
+                       END AS bought_amount
                 FROM transactions
                 WHERE {live} AND {is_investment} AND instrument IS NOT NULL
                 GROUP BY instrument, COALESCE(category, 'Uncategorized')
@@ -1502,6 +1530,10 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
         ).fetchall()
     ]
     for row in holdings:
+        bought_quantity = row.pop("bought_quantity")
+        bought_amount = row.pop("bought_amount")
+        row["avg_price"] = (bought_amount / bought_quantity
+                            if bought_quantity and bought_amount is not None else None)
         row["invested"] = row["total"]
         row["value"] = holding_value(conn, row["type"], row["instrument"])
         row["valued_at"] = (

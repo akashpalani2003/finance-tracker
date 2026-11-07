@@ -12,6 +12,9 @@ const SPLIT_FRACTIONS = [
   ["\u2159", 6],
 ];
 
+/** Rupees to the paisa: 14.1 * 3 must not land in the field as 42.300000000000004. */
+const toPaisa = (n) => String(Math.round(n * 100) / 100);
+
 /** An even share of `amount`, to the paisa — 1000/3 must not land in the field
  *  as 333.3333333333333. */
 const evenShare = (amount, parts) => String(Math.round((amount / parts) * 100) / 100);
@@ -27,6 +30,12 @@ function blankForm(overrides = {}) {
     split: false,
     own_share: "",
     instrument: "",
+    quantity: "",
+    price: "",
+    // Set once the amount is typed by hand, so changing quantity or price later
+    // stops recomputing it. The amount is the cash that moved, which brokerage and
+    // duties make differ from quantity x price, and that difference is theirs.
+    amountManual: false,
     ...overrides,
   };
 }
@@ -44,6 +53,10 @@ function formFor(txn) {
     split: txn.own_share != null,
     own_share: txn.own_share != null ? String(txn.own_share) : "",
     instrument: txn.instrument ?? "",
+    quantity: txn.quantity != null ? String(txn.quantity) : "",
+    price: txn.price != null ? String(txn.price) : "",
+    // An existing row's amount is whatever was recorded; never rewrite it on open.
+    amountManual: true,
   });
 }
 
@@ -61,6 +74,7 @@ export default function AddTransaction({
   instruments,
   recurring,
   investmentCategories = [],
+  unitCategories = [],
   atSourceCategories = [],
   settlementCategories = [],
   open,
@@ -79,6 +93,20 @@ export default function AddTransaction({
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
+  // Typing the amount by hand takes it out of the quantity x price calculation.
+  const setAmount = (e) =>
+    setForm((f) => ({ ...f, amount: e.target.value, amountManual: true }));
+
+  // Quantity and price work out the amount until the amount is edited itself.
+  const setUnitField = (key) => (e) =>
+    setForm((f) => {
+      const next = { ...f, [key]: e.target.value };
+      const q = Number(next.quantity);
+      const p = Number(next.price);
+      const both = next.quantity !== "" && next.price !== "" && q > 0 && p >= 0;
+      return both && !next.amountManual ? { ...next, amount: toPaisa(q * p) } : next;
+    });
+
   useEffect(() => {
     if (open) amountRef.current?.focus();
   }, [open]);
@@ -93,6 +121,8 @@ export default function AddTransaction({
   const chips = useMemo(() => merchants.slice(0, 6), [merchants]);
 
   const isInvestment = investmentCategories.includes(form.category);
+  // Shares or fund units can be counted, so the entry can say how many and at what.
+  const hasUnits = isInvestment && unitCategories.includes(form.category);
   // Deducted at source: the entry deliberately behaves unlike every other one,
   // so it has to say so rather than silently skipping the balance.
   const isAtSource =
@@ -147,7 +177,16 @@ export default function AddTransaction({
     form.split && form.own_share !== "" && Number.isFinite(shareValue) && shareValue >= 0;
   // A ₹0 row is allowed only alongside a share — that's a friend covering the
   // whole bill. Without one it records nothing at all.
-  const canSave = hasAmount && (amountValue > 0 || (hasShare && shareValue > 0));
+  const quantityValue = Number(form.quantity);
+  const priceValue = Number(form.price);
+  const hasQuantity = hasUnits && form.quantity !== "" && quantityValue > 0;
+  const hasPrice = hasUnits && form.price !== "" && Number.isFinite(priceValue) && priceValue >= 0;
+  // A quantity of zero or less describes nothing; a blank one is simply not recorded.
+  const unitsValid = !hasUnits || form.quantity === "" || quantityValue > 0;
+  const canSave =
+    hasAmount && unitsValid && (amountValue > 0 || (hasShare && shareValue > 0));
+  // Brokerage, STT and stamp duty: what was paid beyond quantity x price.
+  const charges = hasQuantity && hasPrice ? amountValue - quantityValue * priceValue : 0;
 
   // What the entry actually means, spelled out so the arithmetic is never a
   // guess. `share` is what counts as yours; the rest moves on Splitwise.
@@ -170,6 +209,8 @@ export default function AddTransaction({
       note: form.note.trim() || null,
       own_share: hasShare ? shareValue : null,
       instrument: isInvestment ? form.instrument.trim() || null : null,
+      quantity: hasQuantity ? quantityValue : null,
+      price: hasQuantity && hasPrice ? priceValue : null,
     };
     try {
       if (editing) {
@@ -253,7 +294,7 @@ export default function AddTransaction({
             min="0"
             placeholder="0.00"
             value={form.amount}
-            onChange={set("amount")}
+            onChange={setAmount}
             required
           />
         </div>
@@ -340,6 +381,53 @@ export default function AddTransaction({
                 <option key={i.instrument} value={i.instrument} />
               ))}
             </datalist>
+          </div>
+        )}
+
+        {/* Only for categories that hold countable units. Optional: blank means
+            the entry is just money, as before. */}
+        {hasUnits && (
+          <div className="field units-field">
+            <div className="units-inputs">
+              <div>
+                <label htmlFor="add-quantity">Quantity</label>
+                <input
+                  id="add-quantity"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="shares / units"
+                  value={form.quantity}
+                  onChange={setUnitField("quantity")}
+                />
+              </div>
+              <div>
+                <label htmlFor="add-price">Price per unit</label>
+                <input
+                  id="add-price"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="0.00"
+                  value={form.price}
+                  onChange={setUnitField("price")}
+                />
+              </div>
+            </div>
+            {hasQuantity && hasPrice && (
+              <p className="field-note">
+                {formatINRWhole(quantityValue * priceValue)} for the units
+                {Math.abs(charges) >= 0.5 && (
+                  <>
+                    {" · "}
+                    {charges > 0 ? "charges " : "less "}
+                    {formatINRWhole(Math.abs(charges))}
+                  </>
+                )}
+              </p>
+            )}
           </div>
         )}
 

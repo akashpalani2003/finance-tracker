@@ -49,6 +49,12 @@ DEFAULT_INVESTMENT_CATEGORIES = [
     "Fixed Deposit",
 ]
 
+# Investment categories that hold countable units (shares, fund units), where the
+# add form asks for quantity and price per unit alongside the amount. Not PF, NPS
+# or a fixed deposit: those have no unit price to type. Override in
+# data/config.json: {"unit_categories": ["Stocks", "Mutual Funds", "Gold"]}
+DEFAULT_UNIT_CATEGORIES = ["Stocks", "Mutual Funds"]
+
 # Categories whose money lives in the YuLife pot rather than the bank account.
 # A transaction tagged with one of these is stored with account='yulife': it
 # counts toward Income and Expenses like any other, but never moves the bank
@@ -292,6 +298,10 @@ def splitwise_sync_at():
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         return DEFAULT_SPLITWISE_SYNC_AT
     return "%02d:%02d" % (hour, minute)
+
+
+def unit_categories():
+    return load_user_config().get("unit_categories", DEFAULT_UNIT_CATEGORIES)
 
 
 def mf_nav_sync_mode():

@@ -171,24 +171,30 @@ def nav_on_or_after(history: Sequence[Tuple[str, float]], day: str) -> Optional[
     return history[i] if i < len(history) else None
 
 
-def estimate_units(movements: Sequence[Tuple[str, float]],
+def estimate_units(movements: Sequence[Tuple],
                    history: Sequence[Tuple[str, float]],
                    override: Optional[float] = None,
                    override_as_of: Optional[str] = None) -> float:
     """Units held, from signed money movements (+ bought, - redeemed).
 
-    A movement dated after the newest NAV has no price yet and is skipped: the
-    valuation roll-forward adds it at cost until the next run prices it. With an
-    override, movements on or before its date are already inside it.
+    Each movement is (date, money) or (date, money, units): a row that recorded
+    its real units uses them, one that didn't is estimated from that day's NAV.
+
+    A movement dated after the newest NAV has no price yet and is skipped either
+    way: the valuation roll-forward adds it at cost until the next run prices it,
+    so counting its units here would count it twice. With an override, movements
+    on or before its date are already inside it.
     """
     units = override or 0.0
-    for day, placed in movements:
+    for item in movements:
+        day, placed = item[0], item[1]
+        recorded = item[2] if len(item) > 2 else None
         if override is not None and override_as_of and day <= override_as_of:
             continue
         priced = nav_on_or_after(history, day)
         if priced is None:
             continue
-        units += placed / priced[1]
+        units += recorded if recorded is not None else placed / priced[1]
     return units
 
 
@@ -201,9 +207,12 @@ def _funds(conn) -> List[str]:
              AND instrument IS NOT NULL ORDER BY instrument""", (MF_CATEGORY,))]
 
 
-def _movements(conn, instrument: str) -> List[Tuple[str, float]]:
-    return [(r["txn_date"], r["placed"]) for r in conn.execute(
-        f"""SELECT txn_date, {db.INVESTMENT_PLACED} AS placed FROM transactions
+def _movements(conn, instrument: str) -> List[Tuple[str, float, Optional[float]]]:
+    return [(r["txn_date"], r["placed"], r["units"]) for r in conn.execute(
+        f"""SELECT txn_date, {db.INVESTMENT_PLACED} AS placed,
+                   CASE WHEN quantity IS NULL THEN NULL
+                        WHEN direction = 'debit' THEN quantity ELSE -quantity END AS units
+            FROM transactions
             WHERE superseded_by IS NULL AND needs_review = 0 AND category = ?
               AND instrument = ? AND txn_date IS NOT NULL ORDER BY txn_date, id""",
         (MF_CATEGORY, instrument))]

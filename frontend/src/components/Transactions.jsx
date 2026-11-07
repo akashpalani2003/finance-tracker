@@ -218,6 +218,11 @@ export default function Transactions({
                 )}
                 {/* The specific fund or stock, for investment rows. */}
                 {t.instrument && <span className="instrument-line">{t.instrument}</span>}
+                {t.quantity != null && (
+                  <span className="instrument-line">
+                    {t.quantity} × {t.price != null ? formatINR(t.price) : "—"}
+                  </span>
+                )}
                 {/* The message itself — the only way to tell what an unread row
                     was actually about. */}
                 {inReview && t.source === "sms" && (

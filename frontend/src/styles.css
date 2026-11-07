@@ -1401,3 +1401,10 @@ button:disabled {
 .sync-line .link-btn {
   flex-shrink: 0;
 }
+
+/* Quantity and price sit side by side: both are short numbers. */
+.units-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}

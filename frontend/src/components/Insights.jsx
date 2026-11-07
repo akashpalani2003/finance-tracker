@@ -379,6 +379,12 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
                     <td data-label="Fund or stock">
                       {h.instrument}
                       <span className="valued-at">{h.type}</span>
+                      {h.quantity != null && h.quantity > 0 && (
+                        <span className="valued-at">
+                          {h.quantity} held
+                          {h.avg_price != null && ` · avg ${formatINRWhole(h.avg_price)}`}
+                        </span>
+                      )}
                     </td>
                     <td className="right" data-label="Put in">
                       {formatINRWhole(h.invested)}
@@ -392,7 +398,7 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
                           {h.valued_at && (
                             <span className="valued-at">as of {formatDay(h.valued_at)}</span>
                           )}
-                          {h.units != null && (
+                          {h.units != null && h.quantity == null && (
                             <span className="valued-at">
                               {h.units_exact ? "" : "≈ "}{h.units.toFixed(3)} units
                               {onFixFund && (
