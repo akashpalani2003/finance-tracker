@@ -94,9 +94,8 @@ def test_a_partly_recorded_holding_reports_none_rather_than_understating(client)
     assert holding(client)["quantity"] is None
 
 
-def test_the_stats_say_which_categories_take_quantities(client):
-    assert client.get("/api/stats?month=2026-10").json()["unit_categories"] == [
-        "Stocks", "Mutual Funds"]
+def test_only_stocks_take_a_quantity_by_default(client):
+    assert client.get("/api/stats?month=2026-10").json()["unit_categories"] == ["Stocks"]
 
 
 def test_a_recorded_quantity_beats_the_nav_estimate():

@@ -52,8 +52,8 @@ DEFAULT_INVESTMENT_CATEGORIES = [
 # Investment categories that hold countable units (shares, fund units), where the
 # add form asks for quantity and price per unit alongside the amount. Not PF, NPS
 # or a fixed deposit: those have no unit price to type. Override in
-# data/config.json: {"unit_categories": ["Stocks", "Mutual Funds", "Gold"]}
-DEFAULT_UNIT_CATEGORIES = ["Stocks", "Mutual Funds"]
+# data/config.json: {"unit_categories": ["Stocks", "Mutual Funds"]}
+DEFAULT_UNIT_CATEGORIES = ["Stocks"]
 
 # Categories whose money lives in the YuLife pot rather than the bank account.
 # A transaction tagged with one of these is stored with account='yulife': it
