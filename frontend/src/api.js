@@ -123,6 +123,14 @@ export const setInvestmentValue = (body) => send("/investments/value", "POST", b
 export const syncFundPrices = () =>
   send("/investments/nav-sync", "POST", {}, SLOW_TIMEOUT_MS);
 
+// Share prices: same long timeout, and not named get* for the same reason.
+export const syncStockPrices = () =>
+  send("/investments/stock-sync", "POST", {}, SLOW_TIMEOUT_MS);
+
+// Pin a stock to its exchange symbol (the server checks it has a price); re-prices.
+export const setStockSymbol = (body) =>
+  send("/investments/symbol", "POST", body, SLOW_TIMEOUT_MS);
+
 // Pin a fund to its price scheme and/or give its exact units; re-prices on save.
 export const setFundScheme = (body) =>
   send("/investments/scheme", "POST", body, SLOW_TIMEOUT_MS);

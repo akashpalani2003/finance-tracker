@@ -146,6 +146,14 @@ CREATE TABLE IF NOT EXISTS import_dismissals (
     dismissed_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+-- Which exchange symbol each stock (by the `instrument` text on its rows) is, so
+-- its price can be looked up. A new table, so CREATE TABLE IF NOT EXISTS covers
+-- existing databases.
+CREATE TABLE IF NOT EXISTS stock_symbols (
+    instrument TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL
+);
+
 -- Which public scheme each mutual fund (by the `instrument` text on its rows) is,
 -- so its price can be looked up. units_override is the exact count read off the
 -- fund app, true on units_as_of; without it units are estimated from purchases.
@@ -1544,10 +1552,14 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
     # What the last price refresh worked out per fund, so the table can show the
     # units behind a value and whether they are exact or estimated.
     priced = {f["instrument"]: f for f in _json_state(conn, "nav_funds", [])}
+    stock_priced = {f["instrument"]: f for f in _json_state(conn, "stock_priced", [])}
     for row in holdings:
         info = priced.get(row["instrument"])
         row["units"] = info["units"] if info else None
         row["units_exact"] = bool(info and info.get("exact"))
+        quoted = stock_priced.get(row["instrument"]) if row["type"] == "Stocks" else None
+        row["symbol"] = quoted["symbol"] if quoted else None
+        row["price"] = quoted["price"] if quoted else None
 
     # What each type is actually worth, against what was put into it. Types with
     # no valuation yet carry None rather than 0 — "not looked up" and "worth
@@ -1583,6 +1595,12 @@ def investment_breakdown(conn: sqlite3.Connection) -> Dict[str, Any]:
             "last_synced_at": get_state(conn, "nav_last_sync"),
             "last_error": get_state(conn, "nav_last_error") or None,
             "unresolved": _json_state(conn, "nav_unresolved", []),
+        },
+        "stock_prices": {
+            "last_synced_at": get_state(conn, "stock_last_sync"),
+            "last_error": get_state(conn, "stock_last_error") or None,
+            "unresolved": _json_state(conn, "stock_unresolved", []),
+            "needs_quantity": _json_state(conn, "stock_needs_quantity", []),
         },
     }
 

@@ -25,7 +25,7 @@ export default function App() {
   const [pending, setPending] = useState([]);
   const [offline, setOffline] = useState(null);   // { snapshotAt } when unreachable
   const [syncing, setSyncing] = useState(false);  // a Splitwise import is in flight
-  const [pricing, setPricing] = useState(false);   // a fund price refresh is in flight
+  const [pricing, setPricing] = useState(false);   // a fund or stock price refresh is in flight
   // Set when the figure on the card came from the group app itself
   const [splitwiseFromApp, setSplitwiseFromApp] = useState(null);
   const [confirming, setConfirming] = useState(false);  // "still matches" in flight
@@ -357,6 +357,43 @@ export default function App() {
       showToast("error", `Could not update prices: ${e.message}`);
     } finally {
       setPricing(false);
+    }
+  };
+
+  // The same for share prices: weekly on the server, and this is "do it now".
+  const syncStockPrices = async () => {
+    setPricing(true);
+    try {
+      const result = await api.syncStockPrices();
+      await refresh();
+      const priced = result.stocks.length;
+      const left = result.unresolved.length + result.needs_quantity.length;
+      showToast(
+        left || result.errors.length ? "error" : "ok",
+        `Priced ${priced} stock${priced === 1 ? "" : "s"}` +
+          (left ? ` · ${left} need attention` : "") +
+          (result.errors.length ? ` · ${result.errors.length} failed` : "")
+      );
+    } catch (e) {
+      showToast("error", `Could not update prices: ${e.message}`);
+    } finally {
+      setPricing(false);
+    }
+  };
+
+  // A stock the symbol search couldn't place with certainty: ask for the symbol.
+  const fixSymbol = async (instrument) => {
+    const entered = window.prompt(
+      `Enter the NSE symbol for ${instrument}, for example POWERGRID.NS`,
+      ""
+    );
+    if (entered === null || entered.trim() === "") return;
+    try {
+      await api.setStockSymbol({ instrument, symbol: entered.trim() });
+      await refresh();
+      showToast("ok", `${instrument}: symbol saved`);
+    } catch (e) {
+      showToast("error", `Could not save: ${e.message}`);
     }
   };
 
@@ -726,6 +763,8 @@ export default function App() {
           stats={stats}
           onValueInvestment={updateInvestmentValue}
           onSyncPrices={syncFundPrices}
+          onSyncStocks={syncStockPrices}
+          onFixSymbol={fixSymbol}
           pricing={pricing}
           onFixFund={fixFund}
         />

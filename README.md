@@ -235,6 +235,18 @@ after that are added on top. A fund the search can't place with certainty is lis
 to give its scheme code rather than guessed at. A purchase newer than the latest published
 price counts at cost until the next run. Off by default: set `mf_nav_sync_mode` to `live`.
 
+**Stocks value themselves too.** Every stock entry records a quantity, so a stock's value is
+shares held × its latest NSE price. The price comes from Yahoo Finance's public endpoint (no
+key, no Groww involved) and the stock's name is matched to its NSE symbol automatically, shown
+next to the price so a wrong match is visible. It runs in the same weekly slot as the fund
+prices, and **update prices now** on the Stocks tab does it on demand. A name that can't be
+matched with certainty is listed for you to give its symbol (for example `POWERGRID.NS`)
+rather than guessed. A stock with any entry missing a quantity isn't valued, because a partial
+count would understate it. Yahoo's endpoint is free and unofficial, so if it stops working the
+old figures stay and the error is shown. It can't see splits or bonus issues: after one, edit
+the quantity. A value you typed for the same date is never overwritten; a different price
+lands beside it as the newer figure.
+
 A valuation records an observation, not a transaction. It never touches your balance,
 Expenses, Splitwise or **Total invested** — that card stays as money you actually put in.
 
@@ -1343,7 +1355,7 @@ what you need — or create it from scratch with any of these:
 | `sms_senders` | `["CANBNK", "Canara Bank"]` | Senders treated as bank alerts, matched ignoring case, spaces and punctuation — `CANBNK` finds every rotating `AD-`/`VM-`/`JD-…-S` SMS header, `Canara Bank` the bank's chat agent `canara_bank_…@rbm.goog`. A new entry also has to be added in the SMS Relay app's settings. |
 | `sms_review_all` | `false` | Hold **every** SMS-created row in the review strip until you ✓ it, not only the ones the parser wasn't sure of. `pair_phone.sh` turns it on for a new relay. |
 | `unit_categories` | `["Stocks"]` | Investment categories whose entries take a quantity and price per unit. |
-| `mf_nav_sync_mode` | `"off"` | `"live"` refreshes mutual-fund values from their public daily prices once a week. The *update prices now* link works either way. |
+| `mf_nav_sync_mode` | `"off"` | `"live"` refreshes mutual-fund and stock values from their public prices once a week. The *update prices now* link works either way. |
 | `mf_nav_sync_day` / `mf_nav_sync_at` | `"sunday"` / `"10:00"` | When the weekly price refresh runs (server's local time). A missed slot runs as soon as the server is back. |
 | `splitwise_api_url` | none | Base URL of the group Splitwise app's API. **Empty disables the import entirely.** |
 | `splitwise_user` | none | Which user in that app is you — your username, your display name, or the numeric id. A wrong one would import somebody else's shares, so nothing runs until it resolves. |

@@ -23,7 +23,8 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import config, db, nav_sync, notification_capture, sms_ingest, splitwise_sync
+from backend import (config, db, nav_sync, notification_capture, sms_ingest, splitwise_sync,
+                     stock_sync)
 from backend.config import PROJECT_ROOT
 
 # How often the loop below wakes to ask whether the daily run is owed. Short
@@ -102,16 +103,25 @@ async def _nav_poll() -> None:
 
 
 def _nav_sync_if_due() -> Optional[dict]:
+    """One tick of the weekly price refresh: funds, then stocks.
+
+    Each has its own last-run stamp, so one failing and being retried never makes
+    the other run again, and neither blocks the other.
+    """
     conn = db.get_conn()
     try:
-        due = nav_sync.is_due(
-            datetime.now(),
-            db.get_state(conn, nav_sync.LAST_SYNC_KEY),
-            db.get_state(conn, nav_sync.LAST_ATTEMPT_KEY),
-            config.mf_nav_sync_weekday(),
-            config.mf_nav_sync_at(),
-        )
-        return nav_sync.sync(conn) if due else None
+        ran = {}
+        for name, job in (("funds", nav_sync), ("stocks", stock_sync)):
+            due = nav_sync.is_due(
+                datetime.now(),
+                db.get_state(conn, job.LAST_SYNC_KEY),
+                db.get_state(conn, job.LAST_ATTEMPT_KEY),
+                config.mf_nav_sync_weekday(),
+                config.mf_nav_sync_at(),
+            )
+            if due:
+                ran[name] = job.sync(conn)
+        return ran or None
     finally:
         conn.close()
 
@@ -603,6 +613,50 @@ def sync_fund_prices():
     if result["status"] == "error":
         raise HTTPException(502, "; ".join(result["errors"]) or "price sync failed")
     return result
+
+
+class StockSymbolBody(BaseModel):
+    instrument: str
+    symbol: str          # the NSE symbol, e.g. POWERGRID.NS
+
+
+@app.post("/api/investments/stock-sync")
+def sync_stock_prices():
+    """Price the stocks now, rather than waiting for the weekly run. A total
+    failure is a 502 so the UI says so; a partial one returns normally."""
+    conn = db.get_conn()
+    try:
+        result = stock_sync.sync(conn)
+    finally:
+        conn.close()
+    if result["status"] == "error":
+        raise HTTPException(502, "; ".join(result["errors"]) or "price sync failed")
+    return result
+
+
+@app.post("/api/investments/symbol")
+def set_stock_symbol(body: StockSymbolBody):
+    """Pin a stock to its exchange symbol, then re-price it. The symbol is checked
+    against a real price first, so a typo is refused instead of saved."""
+    instrument = body.instrument.strip()
+    symbol = body.symbol.strip().upper()
+    if not instrument or not symbol:
+        raise HTTPException(400, "instrument and symbol are required")
+    conn = db.get_conn()
+    try:
+        known = conn.execute(
+            "SELECT 1 FROM transactions WHERE category = ? AND instrument = ? LIMIT 1",
+            (stock_sync.STOCK_CATEGORY, instrument)).fetchone()
+        if not known:
+            raise HTTPException(404, f"no stock called {instrument!r}")
+        try:
+            stock_sync.latest_price(stock_sync.fetch("chart", symbol))
+        except Exception as exc:                       # noqa: BLE001
+            raise HTTPException(400, f"no price found for {symbol}: {exc}")
+        stock_sync.save_symbol(conn, instrument, symbol)
+        return stock_sync.sync(conn)
+    finally:
+        conn.close()
 
 
 @app.post("/api/investments/scheme")

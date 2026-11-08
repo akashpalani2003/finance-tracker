@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatDay, formatINRWhole, formatMonth } from "../format.js";
+import { formatDay, formatINR, formatINRWhole, formatMonth } from "../format.js";
 
 const PALETTE = [
   "#4f8cff", "#34d399", "#f59e0b", "#f87171", "#a78bfa",
@@ -51,7 +51,9 @@ const HOLDING_TABS = [
   { key: "Bonds", label: "Bonds", empty: "No bonds yet — add one with the category Bonds." },
 ];
 
-export default function Insights({ stats, onValueInvestment, onSyncPrices, pricing, onFixFund }) {
+export default function Insights({
+  stats, onValueInvestment, onSyncPrices, onSyncStocks, onFixSymbol, pricing, onFixFund,
+}) {
   // Before the early return below: hooks can't be called conditionally.
   const [holdingTab, setHoldingTab] = useState(null);
   if (!stats) return <div className="panel">Loading…</div>;
@@ -376,6 +378,37 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
             ))}
           </div>
           {visibleHoldings.length === 0 && <p className="chart-note">{activeTab.empty}</p>}
+          {onSyncStocks && activeTab.key === "Stocks" && visibleHoldings.length > 0 && (
+            <p className="chart-note">
+              Stock values are shares held × the latest NSE price (from Yahoo Finance),
+              refreshed every week.{" "}
+              {investments.stock_prices?.last_synced_at
+                ? `Last updated ${formatDay(investments.stock_prices.last_synced_at.slice(0, 10))}. `
+                : "Not updated yet. "}
+              <button className="link-btn" onClick={onSyncStocks} disabled={pricing}>
+                {pricing ? "updating…" : "update prices now"}
+              </button>
+              {investments.stock_prices?.last_error && (
+                <span className="valued-at">{investments.stock_prices.last_error}</span>
+              )}
+              {investments.stock_prices?.unresolved?.length > 0 && (
+                <span className="valued-at">
+                  Couldn't match a symbol for:{" "}
+                  {investments.stock_prices.unresolved.map((name) => (
+                    <button key={name} className="link-btn" onClick={() => onFixSymbol(name)}>
+                      {name}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {investments.stock_prices?.needs_quantity?.length > 0 && (
+                <span className="valued-at">
+                  Add a quantity to every entry of:{" "}
+                  {investments.stock_prices.needs_quantity.join(", ")}
+                </span>
+              )}
+            </p>
+          )}
           {onSyncPrices && activeTab.key === "Mutual Funds" && visibleHoldings.length > 0 && (
             <p className="chart-note">
               Mutual fund values come from each fund's published daily price
@@ -426,6 +459,8 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
                         <span className="valued-at">
                           {h.quantity} held
                           {h.avg_price != null && ` · avg ${formatINRWhole(h.avg_price)}`}
+                          {h.symbol && ` · ${h.symbol.replace(".NS", "")}`}
+                          {h.price != null && ` · now ${formatINR(h.price)}`}
                         </span>
                       )}
                     </td>
