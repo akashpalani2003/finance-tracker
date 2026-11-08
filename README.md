@@ -1334,7 +1334,7 @@ what you need — or create it from scratch with any of these:
 | Key | Default | Purpose |
 |---|---|---|
 | `pinned_merchants` | Swiggy, Uber India, Swiggy Instamart, Blinkit, BigBasket | Merchants pinned to the front of the one-tap chips, in this order. Matched case-insensitively against stored names, so a pinned merchant keeps the category it already learned. |
-| `investment_categories` | Investments, PF, Mutual Funds, Stocks, NPS, Fixed Deposit | Categories treated as money moved rather than spent — excluded from every spending figure, reported separately, still reduce your balance. Each one is an investment *type* in the Insights breakdown. |
+| `investment_categories` | Investments, PF, Mutual Funds, Stocks, Bonds, NPS, Fixed Deposit | Categories treated as money moved rather than spent — excluded from every spending figure, reported separately, still reduce your balance. Each one is an investment *type* in the Insights breakdown. |
 | `settlement_categories` | `["Splitwise"]` | Categories that settle a debt rather than being income or spending. The full amount moves your bank balance and your Splitwise position in opposite directions, and nothing lands in Income or Expenses. |
 | `at_source_categories` | `["PF"]` | Categories deducted at source. A **Spent** entry in one of these never moves the bank balance and stays out of the monthly cards, but still grows Total invested. A **Received** entry behaves normally. Add employer NPS here if you get one. |
 | `yulife_categories` | `["YuLife"]` | Categories whose money lives in the YuLife pot. They count toward Income and Expenses but never move the bank balance. Setting this decides which entries land in the YuLife tab. |

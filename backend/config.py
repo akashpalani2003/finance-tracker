@@ -45,6 +45,7 @@ DEFAULT_INVESTMENT_CATEGORIES = [
     "PF",
     "Mutual Funds",
     "Stocks",
+    "Bonds",
     "NPS",
     "Fixed Deposit",
 ]
@@ -185,6 +186,7 @@ DEFAULT_CATEGORIES = [
     "PF",
     "Mutual Funds",
     "Stocks",
+    "Bonds",
     "NPS",
     "Fixed Deposit",
     "YuLife",

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Area,
   AreaChart,
@@ -41,7 +42,18 @@ function ChartCard({ title, children, id }) {
   );
 }
 
+// Holdings are read one kind at a time: a fund, a share and a bond are valued by
+// different things, so one mixed table answers none of them well. Anything in
+// another investment category still shows, under "Other".
+const HOLDING_TABS = [
+  { key: "Mutual Funds", label: "Mutual funds", empty: "No mutual funds yet." },
+  { key: "Stocks", label: "Stocks", empty: "No stocks yet." },
+  { key: "Bonds", label: "Bonds", empty: "No bonds yet — add one with the category Bonds." },
+];
+
 export default function Insights({ stats, onValueInvestment, onSyncPrices, pricing, onFixFund }) {
+  // Before the early return below: hooks can't be called conditionally.
+  const [holdingTab, setHoldingTab] = useState(null);
   if (!stats) return <div className="panel">Loading…</div>;
   const {
     monthly, categories, daily, top,
@@ -55,6 +67,21 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
   // sends month-keyed points, and reading .date off those threw during render —
   // which unmounts the whole app, not just this chart. Drop what we can't plot.
   const netWorth = netWorthRaw.filter((d) => d.date);
+
+  const knownTypes = new Set(HOLDING_TABS.map((t) => t.key));
+  const holdingTabs = investments.holdings.some((h) => !knownTypes.has(h.type))
+    ? [...HOLDING_TABS, { key: "Other", label: "Other", empty: "" }]
+    : HOLDING_TABS;
+  const tabHoldings = (key) =>
+    investments.holdings.filter((h) =>
+      key === "Other" ? !knownTypes.has(h.type) : h.type === key
+    );
+  // Open on the first tab that has anything, until one is picked.
+  const activeTab =
+    holdingTabs.find((t) => t.key === holdingTab) ??
+    holdingTabs.find((t) => tabHoldings(t.key).length > 0) ??
+    holdingTabs[0];
+  const visibleHoldings = tabHoldings(activeTab.key);
 
   // Trim the day-of-month comparison to days that actually have data, so the
   // chart doesn't trail a flat line to day 31 early in the month.
@@ -334,7 +361,22 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
           {/* Same columns as the by-type table above, one level down: a fund can
               be valued on its own, and an unvalued one counts at cost rather
               than dragging its category's total to zero. */}
-          {onSyncPrices && investments.holdings.some((h) => h.type === "Mutual Funds") && (
+          <div className="tabs" role="tablist" aria-label="Holdings by kind">
+            {holdingTabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={t.key === activeTab.key}
+                className={`tab ${t.key === activeTab.key ? "active" : ""}`}
+                onClick={() => setHoldingTab(t.key)}
+              >
+                {t.label} ({tabHoldings(t.key).length})
+              </button>
+            ))}
+          </div>
+          {visibleHoldings.length === 0 && <p className="chart-note">{activeTab.empty}</p>}
+          {onSyncPrices && activeTab.key === "Mutual Funds" && visibleHoldings.length > 0 && (
             <p className="chart-note">
               Mutual fund values come from each fund's published daily price
               {investments.prices?.mode === "live" ? ", refreshed every week" : ""}.{" "}
@@ -360,10 +402,11 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
               )}
             </p>
           )}
+          {visibleHoldings.length > 0 && (
           <table className="value-table">
             <thead>
               <tr>
-                <th>Fund or stock</th>
+                <th>{activeTab.key === "Bonds" ? "Bond" : activeTab.key === "Stocks" ? "Stock" : "Fund or stock"}</th>
                 <th className="right">Put in</th>
                 <th className="right">Worth now</th>
                 <th className="right">Gain</th>
@@ -371,7 +414,7 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
               </tr>
             </thead>
             <tbody>
-              {investments.holdings.map((h) => {
+              {visibleHoldings.map((h) => {
                 const pct =
                   h.gain == null || !h.invested ? null : (h.gain / h.invested) * 100;
                 return (
@@ -453,6 +496,7 @@ export default function Insights({ stats, onValueInvestment, onSyncPrices, prici
               })}
             </tbody>
           </table>
+          )}
           <p className="chart-note">
             Put in is money currently placed, net of anything redeemed. Valuing a fund
             here overrides nothing above — a value set on the whole type wins, and
