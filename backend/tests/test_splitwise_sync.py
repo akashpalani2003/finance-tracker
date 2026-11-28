@@ -417,6 +417,41 @@ def test_an_expense_removed_in_the_app_is_flagged_not_deleted(conn):
     assert "removed in the Splitwise app" in gone["note"]
 
 
+def test_an_accepted_removal_is_not_flagged_again(conn):
+    """✓ keeps the row, and the expense is still gone — asking again every sync
+    is the loop this pins."""
+    run(conn, [expense(1, paid=451.0, share=297.41), expense(2, paid=100.0, share=50.0)])
+    only_two = [expense(2, paid=100.0, share=50.0)]
+    run(conn, only_two)
+    gone = [r for r in rows(conn) if r["dedupe_hash"] == "splitwise:1"][0]
+    db.update_transaction(conn, gone["id"], {"needs_review": False})
+
+    for _ in range(2):
+        result = run(conn, only_two)
+        assert result["removed"] == 0
+
+    kept = [r for r in rows(conn) if r["dedupe_hash"] == "splitwise:1"][0]
+    assert kept["needs_review"] == 0
+    assert kept["note"].startswith("removed in the Splitwise app")
+
+
+def test_an_expense_that_comes_back_loses_the_removed_label(conn):
+    both = [expense(1, paid=451.0, share=297.41), expense(2, paid=100.0, share=50.0)]
+    run(conn, both)
+    run(conn, [expense(2, paid=100.0, share=50.0)])
+    gone = [r for r in rows(conn) if r["dedupe_hash"] == "splitwise:1"][0]
+    db.update_transaction(conn, gone["id"], {"needs_review": False})
+
+    run(conn, both)
+    back = [r for r in rows(conn) if r["dedupe_hash"] == "splitwise:1"][0]
+    assert "removed in the Splitwise app" not in (back["note"] or "")
+    assert back["needs_review"] == 0
+
+    # Removed a second time, it is a new event and is asked about again.
+    result = run(conn, [expense(2, paid=100.0, share=50.0)])
+    assert result["removed"] == 1
+
+
 def test_an_empty_fetch_flags_nothing(conn):
     """A server answering with [] is the failure we fear, not a mass deletion."""
     run(conn, [expense(1, paid=451.0, share=297.41)])

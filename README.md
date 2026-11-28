@@ -1500,6 +1500,9 @@ A few invariants the tests exist to protect, worth knowing before changing `db.p
   and `split_status` are shared by both importers and by accepting a row; accepting strips
   *possible duplicate* but keeps *removed in the Splitwise app*, and the stripped note must
   still equal what the Splitwise import generates, or the note stops following the app.
+  That surviving label is also the "already asked" marker: `_flag_removed` skips any row
+  carrying it, so a kept row isn't re-flagged every sync, and it's stripped again if the
+  expense reappears in the app.
 - **Tests read the real `data/config.json`** for any setting they don't monkeypatch. A new
   flag must be pinned in the fixtures, or a test passes on one machine and fails once your
   own config turns that flag on.

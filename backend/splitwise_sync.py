@@ -657,6 +657,11 @@ def _flag_removed(conn, seen: set, me: int, result: Dict[str, Any]) -> None:
         stored = dict(stored)
         if stored["dedupe_hash"] in seen:
             continue
+        # The label is also the record that he has already been asked: accepting
+        # a flagged row keeps it, so without this check an accepted row would be
+        # flagged again on every sync, for as long as the expense stays gone.
+        if db.has_removed_label(stored.get("note")):
+            continue
         if not _untouched(stored, _remap(stored.get("raw_text"), me)):
             result["diverged"] += 1
             continue
@@ -737,7 +742,15 @@ def sync(conn, fetcher: Optional[Callable[[str], Any]] = None,
                 continue
             _create(conn, mapped, payload, result)
         elif not dry_run:
-            _update(conn, dict(stored), mapped, payload, me, result)
+            stored = dict(stored)
+            if db.has_removed_label(stored.get("note")):
+                # Back in the app, so "removed" is no longer true — and a second
+                # removal must be able to flag the row again.
+                db.update_transaction(conn, stored["id"],
+                                      {"note": db.without_removed_label(stored["note"])})
+                stored = dict(conn.execute(
+                    "SELECT * FROM transactions WHERE id = ?", (stored["id"],)).fetchone())
+            _update(conn, stored, mapped, payload, me, result)
 
     # Only when the expense list really came back with something in it: an empty
     # or half-answered response would otherwise flag every row at once.

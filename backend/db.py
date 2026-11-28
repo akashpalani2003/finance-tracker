@@ -337,6 +337,16 @@ def without_duplicate_label(note: Optional[str]) -> Optional[str]:
     return with_status([l for l in labels if not l.startswith("possible duplicate")], rest)
 
 
+def has_removed_label(note: Optional[str]) -> bool:
+    return REMOVED_LABEL in split_status(note)[0]
+
+
+def without_removed_label(note: Optional[str]) -> Optional[str]:
+    """The note once the expense is back in the app, so "removed" is no longer true."""
+    labels, rest = split_status(note)
+    return with_status([l for l in labels if l != REMOVED_LABEL], rest)
+
+
 # `account` is deliberately absent: which pot a row belongs to follows from its
 # category, and is re-derived below rather than set directly.
 UPDATABLE_FIELDS = {
