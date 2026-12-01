@@ -231,8 +231,10 @@ and values them at the latest NAV, from the free api.mfapi.in. It runs once a we
 10:00 by default, so it picks up Friday's closing price) and the **update prices now** link
 under Holdings does it on demand. Units are an estimate, a fraction of a percent off the
 Groww figure, so each fund has a *set exact* link to type the units from Groww once; buys
-after that are added on top. A fund the search can't place with certainty is listed for you
-to give its scheme code rather than guessed at. A purchase newer than the latest published
+after that are added on top. Some funds are published without saying which plan is which,
+every variant carrying the same name; of the two growth plans the dearer one is Direct, so
+that is the one used. A fund the search can't place with certainty is listed for you to give
+its scheme code rather than guessed at. A purchase newer than the latest published
 price counts at cost until the next run. Off by default: set `mf_nav_sync_mode` to `live`.
 
 **Stocks value themselves too.** Every stock entry records a quantity, so a stock's value is
@@ -240,8 +242,9 @@ shares held × its latest NSE price. The price comes from Yahoo Finance's public
 key, no Groww involved) and the stock's name is matched to its NSE symbol automatically, shown
 next to the price so a wrong match is visible. It runs in the same weekly slot as the fund
 prices, and **update prices now** on the Stocks tab does it on demand. A name that can't be
-matched with certainty is listed for you to give its symbol (for example `POWERGRID.NS`)
-rather than guessed. A stock with any entry missing a quantity isn't valued, because a partial
+matched with certainty is listed for you to give its symbol (for example `POWERGRID`)
+rather than guessed. Typing the symbol itself as the stock's name always works if the search
+knows it; a cut-off name or a stray plural is usually found too. A stock with any entry missing a quantity isn't valued, because a partial
 count would understate it. Yahoo's endpoint is free and unofficial, so if it stops working the
 old figures stay and the error is shown. It can't see splits or bonus issues: after one, edit
 the quantity. A value you typed for the same date is never overwritten; a different price

@@ -617,7 +617,7 @@ def sync_fund_prices():
 
 class StockSymbolBody(BaseModel):
     instrument: str
-    symbol: str          # the NSE symbol, e.g. POWERGRID.NS
+    symbol: str          # the NSE symbol, e.g. POWERGRID (".NS" is added if left off)
 
 
 @app.post("/api/investments/stock-sync")
@@ -639,7 +639,7 @@ def set_stock_symbol(body: StockSymbolBody):
     """Pin a stock to its exchange symbol, then re-price it. The symbol is checked
     against a real price first, so a typo is refused instead of saved."""
     instrument = body.instrument.strip()
-    symbol = body.symbol.strip().upper()
+    symbol = stock_sync.full_symbol(body.symbol)
     if not instrument or not symbol:
         raise HTTPException(400, "instrument and symbol are required")
     conn = db.get_conn()

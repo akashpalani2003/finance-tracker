@@ -78,6 +78,79 @@ def test_nothing_matching_is_none():
     assert nav_sync.pick_scheme(FUND, [cand(1, "Gamma Equity Fund - Direct Plan - Growth")]) is None
 
 
+# --- funds published without a plan in the name ------------------------------
+
+BARE = "Alpha Midcap Fund"
+TYPED = "Alpha Midcap Fund Direct Growth"
+LONGER = cand(9, "Alpha Large and Midcap Fund - Direct Plan - Growth")
+
+
+def latest(code, nav, reinvest=None, day="30-10-2026"):
+    return {"meta": {"scheme_code": code, "scheme_name": BARE, "isin_growth": f"INF{code}",
+                     "isin_div_reinvestment": reinvest},
+            "data": [{"date": day, "nav": str(nav)}]}
+
+
+def unlabelled_fetcher(quotes, extra=(), calls=None):
+    """A search that, like the real one, finds nothing labelled Direct under this
+    exact name: only longer-named funds, and the identically named variants."""
+    def fetch(path):
+        if calls is not None:
+            calls.append(path)
+        if path.startswith("/mf/search"):
+            if "direct" in path:
+                return list(extra)
+            return list(extra) + [cand(code, BARE) for code in quotes]
+        return quotes[int(path.split("/")[2])]
+    return fetch
+
+
+FOUR = {1: latest(1, 106.9), 2: latest(2, 48.3, reinvest="INF2R"),
+        3: latest(3, 123.7), 4: latest(4, 50.4, reinvest="INF4R")}
+
+
+def test_the_dearer_growth_plan_is_the_direct_one():
+    assert nav_sync.resolve_scheme(TYPED, unlabelled_fetcher(FOUR)) == 3
+
+
+def test_a_longer_named_fund_is_not_taken_for_an_unlabelled_one():
+    # alone in the Direct search, "Large and Midcap" used to be accepted
+    assert nav_sync.resolve_scheme(TYPED, unlabelled_fetcher(FOUR, extra=[LONGER])) == 3
+
+
+def test_a_lone_longer_name_still_resolves_when_the_short_one_is_not_published():
+    assert nav_sync.resolve_scheme(TYPED, unlabelled_fetcher({}, extra=[LONGER])) == 9
+
+
+def test_a_labelled_exact_name_needs_no_second_search():
+    calls = []
+    fetch = unlabelled_fetcher(FOUR, extra=[cand(7, "Alpha Midcap Fund - Direct Plan - Growth")],
+                               calls=calls)
+    assert nav_sync.resolve_scheme(TYPED, fetch) == 7
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("quotes", [
+    {1: latest(1, 106.9)},                                            # one plan only
+    {1: latest(1, 106.9), 3: latest(3, 123.7), 5: latest(5, 130.0)},  # three: which pair?
+    {1: latest(1, 106.9), 3: latest(3, 106.9)},                       # nothing to tell apart
+    {1: latest(1, 10.5), 3: latest(3, 1005.0)},                       # not a Direct/Regular pair
+    {1: latest(1, 106.9), 3: latest(3, 123.7, day="14-03-2017")},     # one of them is closed
+    {1: latest(1, 106.9), 3: {"meta": {}, "data": []}},               # one can't be read
+])
+def test_anything_but_a_clear_pair_is_left_unresolved(quotes):
+    assert nav_sync.resolve_scheme(TYPED, unlabelled_fetcher(quotes, extra=[LONGER])) is None
+
+
+def test_a_labelled_plan_is_never_part_of_the_price_comparison():
+    assert nav_sync.unlabelled_schemes(TYPED, [
+        cand(1, BARE),
+        cand(2, "Alpha Midcap Fund - Regular Plan - Growth"),
+        cand(3, "Alpha Midcap Fund - IDCW"),
+        cand(4, "Alpha Large and Midcap Fund"),
+    ]) == [1]
+
+
 # --- units ------------------------------------------------------------------
 
 HISTORY = nav_sync.parse_history([

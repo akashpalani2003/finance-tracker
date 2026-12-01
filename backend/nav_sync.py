@@ -112,6 +112,16 @@ def search_query(instrument: str) -> str:
     return " ".join(words + ["direct"])
 
 
+def _fund_words(text: str) -> List[str]:
+    """The words that name a fund, without the ones that describe its plan."""
+    return [t for t in _tokens(text) if t not in _NOISE]
+
+
+def is_same_name(instrument: str, scheme_name: str) -> bool:
+    """Whether a scheme's name carries no words beyond the fund's own."""
+    return set(_fund_words(scheme_name)) == set(_fund_words(instrument))
+
+
 def pick_scheme(instrument: str, candidates: Sequence[Dict[str, Any]]) -> Optional[int]:
     """The one Direct-Growth scheme that is this fund, or None.
 
@@ -120,7 +130,7 @@ def pick_scheme(instrument: str, candidates: Sequence[Dict[str, Any]]) -> Option
     the fund's name must appear in the scheme's, it must be a Direct plan, and it
     must not be a dividend option. More than one survivor is also None.
     """
-    wanted = [t for t in _tokens(instrument) if t not in _NOISE]
+    wanted = _fund_words(instrument)
     if not wanted:
         return None
     survivors = []
@@ -139,11 +149,89 @@ def pick_scheme(instrument: str, candidates: Sequence[Dict[str, Any]]) -> Option
         # Plan" next to "... Liquid Fund") is a different fund. Keep only the
         # scheme with no words beyond the ones asked for, and only if that is
         # unambiguous.
-        extras = {t for t in _NOISE} | {"direct", "plan", "growth", "option"}
         survivors = [c for c in survivors
-                     if {t for t in _tokens(str(c.get("schemeName", "")))} - extras == set(wanted)]
+                     if is_same_name(instrument, str(c.get("schemeName", "")))]
     code = survivors[0].get("schemeCode") if len(survivors) == 1 else None
     return code
+
+
+# Some funds are published with no plan or option in the name: every variant is
+# just "X Midcap Fund", so the name search cannot say which one is Direct-Growth.
+MAX_UNLABELLED = 8
+# Direct and Regular are one portfolio charged two fees, so their prices stay
+# close. Two schemes further apart than this are not that pair.
+MAX_PLAN_GAP = 1.5
+
+
+def unlabelled_schemes(instrument: str, candidates: Sequence[Dict[str, Any]]) -> List[int]:
+    """The schemes named exactly this fund that don't say which plan they are."""
+    out = []
+    for cand in candidates:
+        name = str(cand.get("schemeName", ""))
+        if {"direct", "regular"} & set(_tokens(name)):
+            continue
+        if any(bad in name.lower() for bad in _NOT_GROWTH):
+            continue
+        if is_same_name(instrument, name):
+            out.append(cand.get("schemeCode"))
+    return out
+
+
+def pick_direct_by_price(quotes: Sequence[Dict[str, Any]]) -> Optional[int]:
+    """Which of a fund's unlabelled schemes is Direct-Growth, from each one's
+    latest price and identifiers, or None.
+
+    A dividend option is recognisable by its reinvestment ISIN, and a closed
+    scheme by an old price date. What should be left is the two growth plans,
+    Direct and Regular. Direct charges less, so its price is the higher one.
+    Anything other than exactly two is left unresolved.
+    """
+    live = []
+    for quote_ in quotes:
+        try:
+            meta, latest = quote_["meta"], quote_["data"][0]
+            day = datetime.strptime(latest["date"], "%d-%m-%Y").date()
+            live.append((day, float(latest["nav"]), meta))
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None             # a scheme we can't read could be the right one
+    if not live:
+        return None
+    newest = max(day for day, _, _ in live)
+    growth = sorted(
+        ((nav, meta.get("scheme_code")) for day, nav, meta in live
+         if day == newest and meta.get("isin_growth")
+         and not meta.get("isin_div_reinvestment")),
+        key=lambda pair: pair[0])
+    if len(growth) != 2:
+        return None
+    (low, _), (high, code) = growth
+    return code if 0 < low < high <= low * MAX_PLAN_GAP else None
+
+
+def resolve_scheme(instrument: str, fetcher: Callable[[str], Any]) -> Optional[int]:
+    """Search for this fund's Direct-Growth scheme.
+
+    In order of how sure each answer is: a scheme labelled Direct with exactly
+    this name; schemes with exactly this name and no label, told apart by price;
+    and only if the exact name isn't published at all, a lone Direct scheme whose
+    name is longer than the one typed.
+    """
+    candidates = fetcher("/mf/search?q=" + quote(search_query(instrument)))
+    labelled = pick_scheme(instrument, candidates)
+    if labelled is not None and any(
+            c.get("schemeCode") == labelled
+            and is_same_name(instrument, str(c.get("schemeName", ""))) for c in candidates):
+        return labelled
+    words = _fund_words(instrument)
+    if not words:
+        return None
+    unlabelled = unlabelled_schemes(
+        instrument, fetcher("/mf/search?q=" + quote(" ".join(words))))
+    if not unlabelled:
+        return labelled
+    if len(unlabelled) > MAX_UNLABELLED:
+        return None
+    return pick_direct_by_price([fetcher(f"/mf/{code}/latest") for code in unlabelled])
 
 
 # --- units and value (pure) -------------------------------------------------
@@ -276,8 +364,7 @@ def sync(conn, fetcher: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]
             row = scheme_row(conn, instrument)
             code = row["scheme_code"]
             if code is None:
-                found = pick_scheme(instrument, fetcher(
-                    "/mf/search?q=" + quote(search_query(instrument))))
+                found = resolve_scheme(instrument, fetcher)
                 if found is None:
                     result["unresolved"].append(instrument)
                     continue

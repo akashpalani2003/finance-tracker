@@ -76,8 +76,31 @@ def wanted_words(instrument: str) -> List[str]:
     return [t for t in _tokens(outside) if t not in _NOISE]
 
 
-def search_query(instrument: str) -> str:
-    return " ".join(wanted_words(instrument))
+def _stands_for(listed: str, word: str) -> bool:
+    """Whether a listing's word is the wanted word, whole or abbreviated."""
+    return listed == word or (len(listed) >= 3 and word.startswith(listed))
+
+
+def _nse_listings(quotes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [q for q in quotes
+            if str(q.get("symbol", "")).endswith(".NS")
+            and q.get("quoteType") in (None, "EQUITY", "ETF")]
+
+
+def _named_like(wanted: Sequence[str], quote: Dict[str, Any]) -> bool:
+    names = " ".join(filter(None, [quote.get("shortname"), quote.get("longname")]))
+    have = set(_tokens(names))
+    return all(any(_stands_for(h, w) for h in have) for w in wanted)
+
+
+def _extra_words(wanted: Sequence[str], quote: Dict[str, Any]) -> set:
+    """The words a listing's short name has that the name asked for doesn't."""
+    words = _tokens(str(quote.get("shortname", "")))
+    # The exchange cuts short names to a fixed width: a final "L" is "Ltd".
+    if words and any(full.startswith(words[-1]) for full in ("limited", "ltd")):
+        words = words[:-1]
+    return {h for h in words
+            if h not in _NOISE and not any(_stands_for(h, w) for w in wanted)}
 
 
 def pick_symbol(instrument: str, quotes: Sequence[Dict[str, Any]]) -> Optional[str]:
@@ -85,30 +108,24 @@ def pick_symbol(instrument: str, quotes: Sequence[Dict[str, Any]]) -> Optional[s
 
     Strict, like the fund matcher: a wrong stock would put another company's price
     on real money, whereas an unresolved one just asks to be fixed by hand. Only
-    NSE listings count; every word of the name must be found in the listing's short
-    or long name (a short name may be abbreviated, so a listing word that is a
-    prefix of the wanted word counts: "nip" for "nippon"); a listing may not add
-    more words of its own than the name has; and if several survive, only the one
-    with no words beyond those asked for is kept (NTPC next to NTPC Green Energy),
-    and only if that is unambiguous.
+    NSE listings count. A name that is itself a listing's symbol is that listing
+    ("Groww" is GROWW.NS, though the company is called something else). Otherwise
+    every word of the name must be found in the listing's short or long name (a
+    short name may be abbreviated, so a listing word that is a prefix of the wanted
+    word counts: "nip" for "nippon"); a listing may not add more words of its own
+    than the name has; and if several survive, only the one with no words beyond
+    those asked for is kept (NTPC next to NTPC Green Energy), and only if that is
+    unambiguous.
     """
     wanted = wanted_words(instrument)
     if not wanted:
         return None
-    survivors = []
-    for quote in quotes:
-        symbol = str(quote.get("symbol", ""))
-        if not symbol.endswith(".NS") or quote.get("quoteType") not in (None, "EQUITY", "ETF"):
-            continue
-        names = " ".join(filter(None, [quote.get("shortname"), quote.get("longname")]))
-        have = set(_tokens(names))
-
-        def found(word: str) -> bool:
-            return word in have or any(len(h) >= 3 and word.startswith(h) for h in have)
-
-        if all(found(w) for w in wanted):
-            extras = set(_tokens(str(quote.get("shortname", "")))) - set(wanted) - _NOISE
-            survivors.append((symbol, extras))
+    listings = _nse_listings(quotes)
+    ticker = "".join(wanted).upper() + ".NS"
+    if any(q["symbol"] == ticker for q in listings):
+        return ticker
+    survivors = [(q["symbol"], _extra_words(wanted, q))
+                 for q in listings if _named_like(wanted, q)]
     # A listing with more unasked-for words than the name has words is a different
     # company that merely contains it: "Acme" is not "Acme Solar Holdings". A short
     # name from the broker ("Milky Mist Dairy" for "... Dairy Food") is fine.
@@ -116,6 +133,34 @@ def pick_symbol(instrument: str, quotes: Sequence[Dict[str, Any]]) -> Optional[s
     if len(survivors) > 1:
         survivors = [s for s in survivors if not s[1]]
     return survivors[0][0] if len(survivors) == 1 else None
+
+
+def resolve_symbol(instrument: str, fetcher: Callable[[str, str], Any]) -> Optional[str]:
+    """Search for this stock's symbol, asking for less when the search finds nothing.
+
+    The search gives up on a name it doesn't hold word for word: a broker's cut-off
+    "Adani Ports &Special", or a plural the company doesn't use. So drop words from
+    the end and ask again. Only the question gets shorter: a listing still has to
+    carry every word of the name. The first search that turns up such a listing
+    settles it, so a tie is never broken by asking something vaguer.
+    """
+    wanted = wanted_words(instrument)
+    for length in range(len(wanted), 0, -1):
+        query = " ".join(wanted[:length])
+        # The free search now and then answers with nothing for a name it knows.
+        quotes = fetcher("search", query) or fetcher("search", query)
+        found = pick_symbol(instrument, quotes)
+        if found is not None:
+            return found
+        if any(_named_like(wanted, q) for q in _nse_listings(quotes)):
+            break
+    return None
+
+
+def full_symbol(typed: str) -> str:
+    """A symbol typed by hand, on the NSE unless it names an exchange."""
+    symbol = typed.strip().upper()
+    return symbol if not symbol or "." in symbol else symbol + ".NS"
 
 
 # --- price and quantity (pure) ----------------------------------------------
@@ -201,7 +246,7 @@ def sync(conn, fetcher: Optional[Callable[[str, str], Any]] = None) -> Dict[str,
         try:
             symbol = symbol_for(conn, instrument)
             if symbol is None:
-                symbol = pick_symbol(instrument, fetcher("search", search_query(instrument)))
+                symbol = resolve_symbol(instrument, fetcher)
                 if symbol is None:
                     result["unresolved"].append(instrument)
                     continue

@@ -47,7 +47,7 @@ def test_an_abbreviated_short_name_still_matches_through_its_prefix():
 
 
 def test_a_corpn_style_name_searches_without_the_noise_word():
-    assert stock_sync.search_query(BETA) == "beta power"
+    assert stock_sync.wanted_words(BETA) == ["beta", "power"]
     assert stock_sync.pick_symbol(BETA, [quote("BETAPWR.NS", "BETA POWER CORP. LTD.")]) == "BETAPWR.NS"
 
 
@@ -66,6 +66,73 @@ def test_two_equally_good_listings_are_left_unresolved():
 def test_nothing_matching_and_non_equities_are_none():
     assert stock_sync.pick_symbol(ACME, [quote("OTHER.NS", "OTHER LTD")]) is None
     assert stock_sync.pick_symbol(ACME, [quote("ACME.NS", "ACME WIDGETS LTD", kind="FUTURE")]) is None
+
+
+def test_a_name_that_is_the_symbol_is_that_listing():
+    listings = [quote("ZORO.NS", "PARENT VENTURES L", "Parent Ventures Limited"),
+                quote("ZOROGOLD.NS", "ZORO GOLD ETF", kind="ETF")]
+    assert stock_sync.pick_symbol("Zoro", listings) == "ZORO.NS"
+    assert stock_sync.pick_symbol("Zoro", [quote("ZORO.BO", "PARENT VENTURES L")]) is None
+
+
+def test_abbreviated_and_cut_off_words_are_not_extra_words():
+    assert stock_sync.pick_symbol("Omega Defence", [quote(
+        "OMEGA.NS", "OMEGA DEF AND SPCE TECH L",
+        "Omega Defence and Space Technologies Limited")]) == "OMEGA.NS"
+
+
+def searching(answers, calls):
+    def fetch(kind, arg):
+        calls.append(arg)
+        return answers.get(arg, [])
+    return fetch
+
+
+SIGMA_PORTS = quote("SIGMAPORTS.NS", "SIGMA PORT & SEZ LTD",
+                    "Sigma Ports and Special Economic Zone Limited")
+
+
+def test_a_cut_off_name_is_searched_again_with_fewer_words():
+    calls = []
+    found = stock_sync.resolve_symbol(
+        "Sigma Ports &Special", searching({"sigma ports": [SIGMA_PORTS]}, calls))
+    assert found == "SIGMAPORTS.NS"
+    assert calls == ["sigma ports special"] * 2 + ["sigma ports"]
+
+
+def test_an_empty_answer_is_asked_again():
+    answers = iter([[], [quote("ACME.NS", "ACME WIDGETS LTD")]])
+    assert stock_sync.resolve_symbol(ACME, lambda kind, arg: next(answers)) == "ACME.NS"
+
+
+def test_a_plural_the_company_does_not_use_still_matches():
+    calls = []
+    answers = {"kappa": [
+        quote("KAPPAENER.NS", "KAPPA ENERGIES LIMITED"),
+        quote("KAPPARTL.NS", "KAPPA RENEWABLE TECH LTD", "Kappa Renewable Technologies Limited")]}
+    assert stock_sync.resolve_symbol(
+        "Kappa Renewables", searching(answers, calls)) == "KAPPARTL.NS"
+
+
+def test_a_shorter_search_still_needs_every_word_of_the_name():
+    calls = []
+    answers = {"sigma": [quote("SIGMA.NS", "SIGMA LTD")]}
+    assert stock_sync.resolve_symbol("Sigma Cables", searching(answers, calls)) is None
+
+
+def test_a_tie_is_not_broken_by_asking_for_less():
+    calls = []
+    answers = {"acme widgets": [quote("ACME1.NS", "ACME WIDGETS LTD"),
+                                quote("ACME2.NS", "ACME WIDGETS LIMITED")],
+               "acme": [quote("ACME1.NS", "ACME WIDGETS LTD")]}
+    assert stock_sync.resolve_symbol(ACME, searching(answers, calls)) is None
+    assert calls == ["acme widgets"]
+
+
+def test_a_typed_symbol_is_on_the_nse_unless_it_says_otherwise():
+    assert stock_sync.full_symbol(" powergrid ") == "POWERGRID.NS"
+    assert stock_sync.full_symbol("acme.bo") == "ACME.BO"
+    assert stock_sync.full_symbol("  ") == ""
 
 
 # --- price ------------------------------------------------------------------

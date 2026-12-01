@@ -384,7 +384,7 @@ export default function App() {
   // A stock the symbol search couldn't place with certainty: ask for the symbol.
   const fixSymbol = async (instrument) => {
     const entered = window.prompt(
-      `Enter the NSE symbol for ${instrument}, for example POWERGRID.NS`,
+      `Enter the NSE symbol for ${instrument}, for example POWERGRID`,
       ""
     );
     if (entered === null || entered.trim() === "") return;
