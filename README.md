@@ -411,7 +411,8 @@ Wi-Fi, so it's a fallback rather than the default.
 
 The alternative to everything above: the tracker on an always-on Oracle Cloud **Always Free**
 VM (`VM.Standard.E2.1.Micro`, 1 GB RAM, Ubuntu 24.04), so it no longer depends on the Mac
-being awake. No Tailscale and no domain name. The phone reaches it at `https://<server IP>`.
+being awake. No Tailscale, and no domain name needed: the phone reaches it at
+`https://<server IP>`, or at a [hostname](#deploying-a-change) if you give it one.
 
 ```
 phone ──HTTPS──► Caddy :443 ── password (except /api/sms) ──┬─ frontend/dist (static)
@@ -510,11 +511,17 @@ switching.
 seconds. It still only deploys a commit that's on GitHub's `main`, and refuses uncommitted or
 unpushed work.
 
-**If the IP certificate ever can't be issued,** use a hostname instead. In `finance.env`, set
-`FINANCE_SITE=<ip-with-dashes>.sslip.io` and `FINANCE_TLS=name`, then run
-`sudo systemctl restart caddy`. sslip.io resolves that name to the IP and needs no account;
-the certificate is then an ordinary one. Changing the address means opening the new one on
-the phone and re-pairing the SMS Relay.
+**To use a hostname instead of the IP** (for a nicer address, or if the IP certificate ever
+can't be issued):
+1. Pick the name. A DuckDNS name pointed at the server's IP works.
+   `<ip-with-dashes>.sslip.io` resolves to the IP by itself and needs no account.
+2. In `finance.env`, set `FINANCE_SITE=<name>` and `FINANCE_TLS=name`, then run
+   `sudo systemctl restart caddy`. The certificate is then an ordinary one, and the old
+   address stops working.
+3. In `deploy/server.env` on the Mac, set `FINANCE_URL=https://<name>`, so `pair_phone.sh`
+   uses it.
+4. On the phone, open the new address and **Install app** again. In the SMS Relay, change the
+   tracker address under **Settings**, or re-run `./scripts/pair_phone.sh`.
 
 ### Moving over from the Mac
 
@@ -557,7 +564,7 @@ database and Splitwise identity, running the same code as yours. A deploy update
 restarts every copy, and checks each one comes back.
 
 1. **Give them an address.** Create a DuckDNS name (e.g. `samfinance.duckdns.org`) and point
-   it at the server's IP. Your own site is on the bare IP, so theirs needs a hostname.
+   it at the server's IP. Their site needs a hostname of its own.
 2. **Run the setup script on the server.** Pick a free port; 8000 is yours and 8001 is staging.
    ```bash
    ssh -i ~/.ssh/oracle_vm ubuntu@<server> -t sudo bash /opt/finance/deploy/add-instance.sh sam 8002 samfinance.duckdns.org
@@ -852,10 +859,12 @@ Then:
 ```
 
 That generates the shared secret in `data/config.json` if there isn't one, installs the
-app, and hands it the tracker's `ts.net` address and the secret over the cable — the token
-is never typed on the phone and never printed. Restart `./run.sh` if it was running before
-you updated. If the install fails with `INSTALL_FAILED_USER_RESTRICTED`, turn on **Install
-via USB** in Developer options and run it again.
+app, and hands it the tracker's address and the secret over the cable — the token is never
+typed on the phone and never printed. The address comes from `deploy/server.env` if you run
+[the server setup](#running-on-the-oracle-server), otherwise it's the Mac's `ts.net` one.
+Restart `./run.sh` if it was running before you updated. If the install fails with
+`INSTALL_FAILED_USER_RESTRICTED`, turn on **Install via USB** in Developer options and run it
+again.
 
 **Developer options can go off again once it's paired.** The relay doesn't need them — only
 installing an update from the Mac does. **Settings → System settings → Developer options**,

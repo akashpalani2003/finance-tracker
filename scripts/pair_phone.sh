@@ -1,7 +1,8 @@
 #!/bin/bash
 # Pair the SMS Relay app on the phone with the tracker, from this Mac.
 #
-#   ./scripts/pair_phone.sh                       # the Oracle server in deploy/server.env,
+#   ./scripts/pair_phone.sh                       # the Oracle server in deploy/server.env
+#                                                 # (FINANCE_URL, else the IP in FINANCE_HOST),
 #                                                 # else `tailscale serve status` (old setup)
 #   ./scripts/pair_phone.sh https://203.0.113.10
 #
@@ -37,9 +38,13 @@ fi
 
 URL="${1:-}"
 if [ -z "$URL" ] && [ -f deploy/server.env ]; then
-  # FINANCE_HOST is ubuntu@<ip>; the tracker answers on https://<ip>.
-  URL="$(sed -n 's/^FINANCE_HOST=.*@//p' deploy/server.env | head -1)"
-  [ -n "$URL" ] && URL="https://$URL"
+  # FINANCE_URL is the tracker's address once it has a hostname. Without one, it
+  # answers on https://<ip>, taken from FINANCE_HOST (ubuntu@<ip>).
+  URL="$(sed -n 's/^FINANCE_URL=//p' deploy/server.env | head -1 | tr -d "\"'")"
+  if [ -z "$URL" ]; then
+    URL="$(sed -n 's/^FINANCE_HOST=.*@//p' deploy/server.env | head -1)"
+    [ -n "$URL" ] && URL="https://$URL"
+  fi
 fi
 if [ -z "$URL" ]; then
   TAILSCALE="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
