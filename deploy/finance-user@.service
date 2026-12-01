@@ -1,0 +1,37 @@
+# Another person's tracker on the same server: the same code as finance.service
+# (/opt/finance), its own process, Linux user, data directory and port.
+#
+#   finance-user@<name>.service runs as finance-<name>, keeps its data in
+#   /var/lib/finance/<name> and reads PORT (and FINANCE_DATA_DIR) from
+#   /etc/finance/instances/<name>.env.
+#
+# Nothing about any one person is in the repo: deploy/add-instance.sh creates the
+# user, the directory, that env file and the Caddy site on the server. Every
+# deploy restarts each instance it finds there (deploy/remote-install.sh).
+
+[Unit]
+Description=Finance tracker API for %i (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=finance-%i
+Group=finance-%i
+SupplementaryGroups=finance-code
+WorkingDirectory=/opt/finance
+EnvironmentFile=/etc/finance/instances/%i.env
+ExecStart=/opt/finance/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port ${PORT} --no-server-header
+Restart=always
+RestartSec=3
+
+MemoryMax=300M
+
+Environment=PYTHONDONTWRITEBYTECODE=1
+ProtectSystem=strict
+ReadWritePaths=/var/lib/finance/%i
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

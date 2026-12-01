@@ -1,0 +1,16 @@
+# Daily snapshot of one extra person's tracker (see finance-user@.service), run as
+# that instance's own user, since nobody else can read its data directory.
+
+[Unit]
+Description=Snapshot the finance tracker database for %i
+
+[Service]
+Type=oneshot
+User=finance-%i
+Group=finance-%i
+ExecStart=/opt/finance/deploy/backup.sh /var/lib/finance/%i /var/backups/finance-%i
+ProtectSystem=strict
+ReadWritePaths=/var/backups/finance-%i
+ReadWritePaths=/var/lib/finance/%i
+ProtectHome=true
+NoNewPrivileges=true

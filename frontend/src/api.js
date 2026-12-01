@@ -14,7 +14,7 @@ const SLOW_TIMEOUT_MS = 60000;
 /** The server was unreachable (asleep, off, Tailscale down) — safe to queue. */
 export class ServerUnreachable extends Error {
   constructor(cause) {
-    super("Mac unreachable");
+    super("Server unreachable");
     this.name = "ServerUnreachable";
     this.cause = cause;
   }

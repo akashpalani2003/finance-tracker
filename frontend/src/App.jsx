@@ -96,7 +96,7 @@ export default function App() {
     try {
       const result = await api.createTransaction(body);
       if (result.queued) {
-        showToast("ok", "Saved on this phone — will sync when the Mac is on");
+        showToast("ok", "Saved on this phone — will sync when the server is reachable");
       } else if (result.transaction.possible_duplicate_of) {
         // Saved anyway: two identical spends close together are sometimes both real.
         showToast("error",
@@ -116,7 +116,7 @@ export default function App() {
     if (synced > 0) {
       showToast("ok", `Synced ${synced} queued ${synced === 1 ? "entry" : "entries"}`);
     } else if (announce && synced === 0) {
-      showToast("error", "Still can't reach the Mac");
+      showToast("error", "Still can't reach the server");
     }
     rejected.forEach((r) => showToast("error", `Entry rejected: ${r.reason}`));
     if (synced > 0 || rejected.length > 0) await refresh();
@@ -575,7 +575,7 @@ export default function App() {
           <span className="offline-text">
             {offline ? (
               <>
-                <strong>Mac unreachable.</strong>{" "}
+                <strong>Server unreachable.</strong>{" "}
                 {offline.snapshotAt
                   ? `Showing data from ${formatClockTime(offline.snapshotAt)}.`
                   : "No saved data to show yet."}
@@ -715,12 +715,16 @@ export default function App() {
         >
           Splitwise
         </button>
-        <button
-          className={tab === "yulife" ? "tab active" : "tab"}
-          onClick={() => setTab("yulife")}
-        >
-          YuLife
-        </button>
+        {/* Only for someone who has a YuLife pot: config yulife_categories set to
+            [] (a second person's tracker) hides the tab. */}
+        {(stats?.yulife_categories?.length > 0 || tab === "yulife") && (
+          <button
+            className={tab === "yulife" ? "tab active" : "tab"}
+            onClick={() => setTab("yulife")}
+          >
+            YuLife
+          </button>
+        )}
       </nav>
 
       {/* Rendered outside the tab blocks so a row edited from the YuLife or

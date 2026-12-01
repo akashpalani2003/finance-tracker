@@ -65,22 +65,38 @@ done
 : "${FINANCE_HOST:?no server.env found — see deploy/server.env.example}"
 KEY="${FINANCE_SSH_KEY:-$HOME/.ssh/oracle_vm}"
 
-mkdir -p "$DEST"
 SSH="ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=20"
+
+# Delete what retention doesn't keep: older than the newest $KEEP_DAILY, and not
+# the first copy of its month. Names carry the date, so sorting them sorts by day.
+prune() {   # prune <dir>
+  ls -1 "$1"/finance-*.db 2>/dev/null | sort | awk -v keep="$KEEP_DAILY" '
+    { file[NR] = $0
+      if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
+        month = substr($0, RSTART, 7)
+        if (!(month in first)) first[month] = NR
+      } }
+    END { for (m in first) monthly[first[m]] = 1
+          for (i = 1; i <= NR - keep; i++) if (!(i in monthly)) print file[i] }' |
+    while read -r old; do rm -- "$old"; done
+}
+
+# pull <backup unit> <server dir> <local dir>
 # A fresh snapshot first, so this copy is current as of now rather than of the
 # server's 03:00 run. It's the same job (deploy/backup.sh: sqlite3 .backup plus an
 # integrity check); it refreshes today's file and leaves the other 13 alone.
-$SSH "$FINANCE_HOST" 'sudo systemctl start finance-backup.service'
-rsync -a -e "$SSH" "$FINANCE_HOST:/var/backups/finance/" "$DEST/"
-# Delete what retention doesn't keep: older than the newest $KEEP_DAILY, and not
-# the first copy of its month. Names carry the date, so sorting them sorts by day.
-ls -1 "$DEST"/finance-*.db 2>/dev/null | sort | awk -v keep="$KEEP_DAILY" '
-  { file[NR] = $0
-    if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) {
-      month = substr($0, RSTART, 7)
-      if (!(month in first)) first[month] = NR
-    } }
-  END { for (m in first) monthly[first[m]] = 1
-        for (i = 1; i <= NR - keep; i++) if (!(i in monthly)) print file[i] }' |
-  while read -r old; do rm -- "$old"; done
-echo "$(date '+%F %T') pulled; newest: $(ls -1 "$DEST"/finance-*.db | sort -r | head -1)"
+pull() {
+  mkdir -p "$3"
+  $SSH "$FINANCE_HOST" "sudo systemctl start $1"
+  rsync -a -e "$SSH" "$FINANCE_HOST:$2/" "$3/"
+  prune "$3"
+  echo "$(date '+%F %T') pulled; newest: $(ls -1 "$3"/finance-*.db | sort -r | head -1)"
+}
+
+pull finance-backup.service /var/backups/finance "$DEST"
+
+# Anyone else's tracker on the server (deploy/add-instance.sh) has its own
+# snapshots in /var/backups/finance-<name>; each lands in ~/Backups/finance-<name>.
+for name in $($SSH "$FINANCE_HOST" 'ls -1d /var/backups/finance-*/ 2>/dev/null' | sed -n 's|^/var/backups/finance-\([a-z0-9]*\)/$|\1|p'); do
+  pull "finance-backup@$name.service" "/var/backups/finance-$name" "$HOME/Backups/finance-$name"
+done

@@ -1,8 +1,22 @@
 import json
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
+
+
+def _data_dir():
+    """Where this copy of the tracker keeps its database and config.json.
+
+    One person's tracker uses <project>/data. A second person on the same server
+    runs the same code as another process, pointed at their own directory by
+    FINANCE_DATA_DIR (deploy/finance-user@.service), so the two never share a
+    database, a config or a Splitwise identity."""
+    override = os.environ.get("FINANCE_DATA_DIR", "").strip()
+    return Path(override) if override else PROJECT_ROOT / "data"
+
+
+DATA_DIR = _data_dir()
 DB_PATH = DATA_DIR / "finance.db"
 CREDENTIALS_PATH = DATA_DIR / "credentials.json"
 TOKEN_PATH = DATA_DIR / "token.json"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily finance tracker backup for %i
+
+[Timer]
+# Just after the main tracker's 03:00 snapshot, so the two never run at once on
+# a 1 GB machine.
+OnCalendar=*-*-* 03:10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

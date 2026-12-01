@@ -32,8 +32,15 @@
 (tls-name) {
 }
 
-{$FINANCE_SITE} {
-	import tls-{$FINANCE_TLS}
+# Everything a tracker site does, shared by this person's site below and by any
+# other person's site in /etc/caddy/sites (deploy/add-instance.sh writes those):
+#
+#   import finance-app <api port> <basic-auth user> <bcrypt hash>
+#
+# The password sits inside the last handle, not at the top of the site: basic_auth
+# placed beside these handles would run first and lock out the phone and the
+# public files too.
+(finance-app) {
 	encode zstd gzip
 
 	# The SMS Relay can't answer a password prompt. These two routes check
@@ -41,7 +48,7 @@
 	# they were always the only routes with their own authentication.
 	@phone path /api/sms /api/notifications/capture
 	handle @phone {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:{args[0]}
 	}
 
 	# Fetched by the browser without credentials: Chrome loads the manifest and
@@ -57,11 +64,11 @@
 
 	handle {
 		basic_auth {
-			{$FINANCE_USER} {$FINANCE_PASSWORD_HASH}
+			{args[1]} {args[2]}
 		}
 
 		handle /api/* {
-			reverse_proxy 127.0.0.1:8000
+			reverse_proxy 127.0.0.1:{args[0]}
 		}
 
 		handle {
@@ -77,6 +84,11 @@
 			file_server
 		}
 	}
+}
+
+{$FINANCE_SITE} {
+	import tls-{$FINANCE_TLS}
+	import finance-app 8000 {$FINANCE_USER} {$FINANCE_PASSWORD_HASH}
 }
 
 # Other projects on the same server keep their sites in /etc/caddy/sites, outside

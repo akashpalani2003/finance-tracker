@@ -38,7 +38,8 @@ install_unit() {   # install_unit <name> <content-file>
   fi
 }
 if [ "$TARGET" = live ]; then
-  for unit in finance.service finance-backup.service finance-backup.timer; do
+  for unit in finance.service finance-backup.service finance-backup.timer \
+              finance-user@.service finance-backup@.service finance-backup@.timer; do
     install_unit "$unit" "deploy/$unit"
   done
 else
@@ -69,14 +70,33 @@ fi
 
 [ -n "$COMMIT" ] && echo "$COMMIT" > DEPLOYED_COMMIT
 
+wait_up() {   # wait_up <service> <port>
+  for _ in $(seq 30); do
+    if curl -fs -o /dev/null "http://127.0.0.1:$2/api/categories"; then
+      echo "$1: up${COMMIT:+ at ${COMMIT:0:7}}"
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "$1: not answering after restart" >&2
+  sudo journalctl -u "$1" -n 30 --no-pager >&2
+  return 1
+}
+
 sudo systemctl restart "$SERVICE"
-for _ in $(seq 30); do
-  if curl -fs -o /dev/null "http://127.0.0.1:$PORT/api/categories"; then
-    echo "$SERVICE: up${COMMIT:+ at ${COMMIT:0:7}}"
-    exit 0
-  fi
-  sleep 0.5
-done
-echo "$SERVICE: not answering after restart" >&2
-sudo journalctl -u "$SERVICE" -n 30 --no-pager >&2
-exit 1
+wait_up "$SERVICE" "$PORT"
+
+# Other people's trackers run this same code (deploy/finance-user@.service), so
+# they restart onto it too. Each one has an env file naming its port; none is
+# listed in the repo. add-instance.sh creates them.
+status=0
+if [ "$TARGET" = live ]; then
+  for env in /etc/finance/instances/*.env; do
+    [ -e "$env" ] || continue
+    name=$(basename "$env" .env)
+    port=$(sed -n 's/^PORT=//p' "$env" | head -1)
+    sudo systemctl restart "finance-user@$name"
+    wait_up "finance-user@$name" "$port" || status=1
+  done
+fi
+exit "$status"

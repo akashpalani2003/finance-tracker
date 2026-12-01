@@ -3,13 +3,18 @@
 # finance user. Keeps the newest $KEEP; the Mac pulls copies of them
 # (scripts/pull_backup.sh).
 #
+#   backup.sh [data-dir] [backup-dir]
+#
+# With no arguments it backs up the main tracker. finance-backup@<name>.service
+# passes another person's directories (see deploy/add-instance.sh).
+#
 # sqlite3 .backup rather than cp: it copies through SQLite's backup API, so a
 # write landing mid-copy can't produce a torn file the way copying the raw
 # database can.
 set -euo pipefail
 
-SRC=/opt/finance/data
-DEST=/var/backups/finance
+SRC="${1:-/opt/finance/data}"
+DEST="${2:-/var/backups/finance}"
 KEEP=14
 
 stamp=$(date +%F)

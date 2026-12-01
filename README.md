@@ -550,6 +550,57 @@ Details:
   `~/Backups/splitwise` (same retention), by `./scripts/pull_splitwise_backup.sh --install`. Each
   run takes a fresh snapshot of its database and web-push key; restoring is in the script.
 
+### Adding another person
+
+A friend can have a tracker of their own on the same server: their own address, password,
+database and Splitwise identity, running the same code as yours. A deploy updates and
+restarts every copy, and checks each one comes back.
+
+1. **Give them an address.** Create a DuckDNS name (e.g. `samfinance.duckdns.org`) and point
+   it at the server's IP. Your own site is on the bare IP, so theirs needs a hostname.
+2. **Run the setup script on the server.** Pick a free port; 8000 is yours and 8001 is staging.
+   ```bash
+   ssh -i ~/.ssh/oracle_vm ubuntu@<server> -t sudo bash /opt/finance/deploy/add-instance.sh sam 8002 samfinance.duckdns.org
+   ```
+   It asks for their password at the prompt, so the password never sits in a file or a
+   shell history. The name doubles as their username in the Splitwise app. Use
+   `SPLITWISE_USER=<username or id>` before `bash` if they're called something else there.
+3. **Open their site, log in and press Sync** on the Splitwise card. The card shows the app's
+   own figure straight away. The first import creates nothing, because imports start from the
+   moment it goes live, like yours did.
+4. **Hand over the link and password.** They set their bank balance once, using **set** on
+   Current balance, and add the page to their home screen.
+5. **Re-run `./scripts/pull_backup.sh --install` on the Mac** so the installed copy also pulls
+   their backups into `~/Backups/finance-<name>`.
+
+Each person gets:
+
+| Their | Where |
+|---|---|
+| Database and `config.json` | `/var/lib/finance/<name>`, readable only by their Linux user `finance-<name>` |
+| Process | `finance-user@<name>.service` on `127.0.0.1:<port>`, MemoryMax 300M (about 85 MB in use) |
+| Address and password hash | `/etc/caddy/sites/finance-<name>.caddy`, using the shared `finance-app` snippet in `deploy/Caddyfile` |
+| Port | `/etc/finance/instances/<name>.env` |
+| Backups | `/var/backups/finance-<name>` at 03:10, plus the Mac's pull |
+
+Things they start with:
+- **Splitwise imports are held for review** (`splitwise_review_all: true`). They can turn it off
+  in their `config.json` once they trust it.
+- **No bank SMS** (`sms_ingest_mode: off`). The parser only knows Canara's wording, and the
+  relay is paired one phone to one server.
+- **No YuLife pot** (`yulife_categories: []`), which also hides the YuLife tab.
+
+To change their password, re-run step 2 with `NEW_PASSWORD=1` before `bash`. To remove them,
+run these on the server:
+- `systemctl disable --now finance-user@<name> finance-backup@<name>.timer`
+- delete their site file and env file
+- `systemctl reload caddy`
+
+Their data directory and backups stay until you delete them.
+
+**Be upfront with them:** whoever runs the server can read their data, and their backups
+land on your Mac.
+
 ---
 
 ## Adding transactions while the Mac is off
