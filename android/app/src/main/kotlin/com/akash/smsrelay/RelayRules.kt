@@ -92,12 +92,15 @@ object RelayRules {
         RegexOption.IGNORE_CASE,
     )
     private val MASKED_ACCOUNT = Regex("""(?<![A-Za-z0-9*])([Xx*]{2,})(\d{3,6})(?!\d)""")
+    // Digits written with no mask at all, as DCB does: "a/c 1123".
+    private val BARE_ACCOUNT = Regex("""(?<![A-Za-z])(a/c\s+(?:no\.?\s*)?)(\d{3,6})(?!\d)""", RegexOption.IGNORE_CASE)
     private val WHITESPACE = Regex("""\s+""")
 
     fun redact(body: String): String {
         val noBalance = BALANCE.replace(body, " Bal ****")
         val noAccount = MASKED_ACCOUNT.replace(noBalance) { it.groupValues[1] + "*".repeat(it.groupValues[2].length) }
-        return WHITESPACE.replace(noAccount, " ").trim()
+        val noBare = BARE_ACCOUNT.replace(noAccount) { it.groupValues[1] + "*".repeat(it.groupValues[2].length) }
+        return WHITESPACE.replace(noBare, " ").trim()
     }
 
     /** "CANBNK, canara ,," -> ["CANBNK", "canara"] */

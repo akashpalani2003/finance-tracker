@@ -101,7 +101,7 @@ class MainActivity : Activity() {
             textSize = 24f
             setTypeface(typeface, Typeface.BOLD)
         })
-        column.addView(caption("Sends each Canara Bank SMS to your finance tracker as it arrives, and the bank's " +
+        column.addView(caption("Sends each SMS from your bank to your finance tracker as it arrives, and the bank's " +
             "chat messages within 15 minutes. Only debit and credit alerts are sent, with the balance and account digits " +
             "removed; OTPs, login and passcode alerts never leave the phone. If the server can't be reached, messages " +
             "wait on the phone and go across when it's back."))

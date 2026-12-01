@@ -1,4 +1,4 @@
-"""Parser tests against real Canara Bank alerts.
+"""Parser tests against real Canara Bank and DCB Bank alerts.
 
 Every fixture below has the shape of a message the phone actually received,
 kept verbatim — spacing, punctuation, the missing space after "UPI:" — with
@@ -11,6 +11,35 @@ touching a template.
 import pytest
 
 from backend.ingest.parser import TEMPLATES, dedupe_hash, parse_message, redact
+
+# --- DCB Bank ----------------------------------------------------------------
+
+DCB_DEBIT = (
+    "INR 1031.00 debited DCB a/c 1123; to SWIGGY INSTAMART; UPI 617400000072. "
+    "Not you? Call 04068157777 or SMS BLOCKUPI 9821878789. Bal INR 84230.15"
+)
+DCB_DEBIT_TO_VPA = (
+    "INR 10.00 debited DCB a/c 1123; to 9000000001@ptyes; UPI 621600000024. "
+    "Not you? Call 04068157777 or SMS BLOCKUPI 9821878789. Bal INR 61204.35"
+)
+DCB_CREDIT = (
+    "INR 625.00 credited to your DCB Bank a/c 1123 from UPI ID anandkumar105@oksbi. "
+    "UPI ref. 621700000095. Available balance INR 92415.60."
+)
+DCB_MANDATE = (
+    "Your DCB Bank account was debited with Rs. 99.00 on 16-Jun-2026 for Google Play. 653300000008."
+)
+DCB_MANDATE_NOTICE = (
+    "Your DCB Bank a/c no. xx1123 will be debited for INR 99.00 on 16/06/2026 for Google Play."
+)
+DCB_NOT_TRANSACTIONS = [
+    "UPI biometric authentication enabled for DCB Bank a/c **1123. You may make PIN-less UPI "
+    "payments. Not you? Pls call 040-68157777 or SMS BLOCKUPI to 9821878789.",
+    "Dear customer, you have initiated adding DCB Bank account in okicici UPI app. Not you? "
+    "Please contact Customer Care 040-68157777.",
+    "Earn attractive interest rate up to 7.75% p.a. on DCB Fixed Deposit. Give DCB Bank a "
+    "missed call on 7097299672. T&C apply.",
+]
 
 # --- transactions, one per template ------------------------------------------
 
@@ -149,9 +178,36 @@ def test_a_debit_with_no_payee():
     assert t.balance_after == 61204.35
 
 
+@pytest.mark.parametrize("message, template, amount, direction, payee, ref", [
+    (DCB_DEBIT, "dcb_upi_debit", 1031.0, "debit", "SWIGGY INSTAMART", "617400000072"),
+    (DCB_DEBIT_TO_VPA, "dcb_upi_debit", 10.0, "debit", "9000000001@ptyes", "621600000024"),
+    (DCB_CREDIT, "dcb_upi_credit", 625.0, "credit", "anandkumar105@oksbi", "621700000095"),
+])
+def test_dcb_upi_alerts_take_the_day_the_phone_got_them(message, template, amount, direction, payee, ref):
+    for text in (message, redact(message)):
+        t = parse_message(text, fallback_date="2026-06-23")
+        assert (t.template, t.amount, t.direction, t.counterparty, t.ref) == (template, amount, direction, payee, ref)
+        assert t.txn_date == "2026-06-23"
+
+
+def test_dcb_scheduled_payment_and_its_notice():
+    t = parse_message(DCB_MANDATE, fallback_date="2026-06-30")
+    assert (t.template, t.amount, t.direction, t.counterparty) == ("dcb_mandate", 99.0, "debit", "Google Play")
+    assert t.txn_date == "2026-06-16"
+    assert t.ref == "653300000008"
+    # Two days ahead the bank says it *will* debit; counting that would double it.
+    assert parse_message(DCB_MANDATE_NOTICE) is None
+
+
+def test_dcb_notices_are_not_transactions():
+    for message in DCB_NOT_TRANSACTIONS:
+        assert parse_message(message) is None, message
+
+
 def test_every_template_has_a_real_message():
     """A template nothing real matches is a guess, and guesses skip review."""
-    real = [UPI_DEBIT, UPI_CREDIT, UPI_PAID, NEFT_SALARY, DEBIT_NO_PAYEE]
+    real = [UPI_DEBIT, UPI_CREDIT, UPI_PAID, NEFT_SALARY, DEBIT_NO_PAYEE,
+            DCB_DEBIT, DCB_CREDIT, DCB_MANDATE]
     assert {parse_message(m).template for m in real} == {name for name, _ in TEMPLATES}
 
 
@@ -160,7 +216,8 @@ def test_every_template_has_a_real_message():
 # the same samples in RelayRulesTest) and the server strips them again.
 
 REAL_TRANSACTIONS = [UPI_DEBIT, UPI_DEBIT_TRUNCATED, UPI_CREDIT, UPI_PAID, UPI_PAID_TO_VPA,
-                     NEFT_SALARY, DEBIT_NO_PAYEE]
+                     NEFT_SALARY, DEBIT_NO_PAYEE,
+                     DCB_DEBIT, DCB_DEBIT_TO_VPA, DCB_CREDIT, DCB_MANDATE]
 
 
 @pytest.mark.parametrize("message", REAL_TRANSACTIONS)
@@ -176,9 +233,10 @@ def test_a_redacted_message_parses_to_the_same_transaction(message):
 @pytest.mark.parametrize("message", REAL_TRANSACTIONS)
 def test_redaction_leaves_no_balance_or_account_digits(message):
     redacted = redact(message)
-    for balance in ("84,230.15", "92,415.60", "1,05,772.40", "245310.75", "61,204.35"):
+    for balance in ("84,230.15", "92,415.60", "1,05,772.40", "245310.75", "61,204.35",
+                    "84230.15", "92415.60", "61204.35"):
         assert balance not in redacted
-    for account in ("XXX123", "XX1123", "XXXX1111"):
+    for account in ("XXX123", "XX1123", "XXXX1111", "a/c 1123"):
         assert account not in redacted
     assert redact(redacted) == redacted
 

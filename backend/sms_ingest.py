@@ -36,10 +36,11 @@ from backend.ingest.parser import (
 )
 from backend.ingest.reconcile import MATCH_WINDOW_DAYS
 
-# Templates named in parser.TEMPLATES matched a known Canara sentence shape, so
+# Templates named in parser.TEMPLATES matched a known bank's sentence shape, so
 # their fields can be trusted. "fallback" found an amount and a direction word
 # loose in the text, and "unparsed" found neither — both go to review.
-CONFIDENT_TEMPLATES = ("upi_debit", "upi_credit", "upi_paid", "neft_credit", "amount_of")
+CONFIDENT_TEMPLATES = ("upi_debit", "upi_credit", "upi_paid", "neft_credit", "amount_of",
+                       "dcb_upi_debit", "dcb_upi_credit", "dcb_mandate")
 
 
 def capture_path():

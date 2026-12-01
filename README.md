@@ -596,8 +596,23 @@ Each person gets:
 Things they start with:
 - **Splitwise imports are held for review** (`splitwise_review_all: true`). They can turn it off
   in their `config.json` once they trust it.
-- **No bank SMS** (`sms_ingest_mode: off`). The parser only knows Canara's wording, and the
-  relay is paired one phone to one server.
+- **No bank SMS** (`sms_ingest_mode: off`) until their phone is paired (below). The parser
+  has patterns for Canara Bank and DCB Bank; another bank's messages need patterns written
+  from real examples first (`TEMPLATES` in `backend/ingest/parser.py`).
+
+**Their bank SMS.** The same relay app, on their Android phone, pointed at their tracker. With
+the phone plugged into this Mac and USB debugging on (see
+[Setting it up](#setting-it-up)):
+
+```bash
+./scripts/pair_phone.sh --instance sam --senders EXBANK
+```
+
+`--senders` is their bank's sender ids (DCB Bank: `DCBANK,DCBBNK`). The script takes their address and token from the
+server, switches import to `capture` (log only, nothing created), installs the app and pairs
+it, without touching your `data/config.json`. Once the parser reads their bank's wording,
+re-run it with `--mode live`; rows are still held for a ✓. It refuses a phone that's already
+paired with another tracker.
 - **No YuLife pot** (`yulife_categories: []`), which also hides the YuLife tab.
 
 To change their password, re-run step 2 with `NEW_PASSWORD=1` before `bash`. To remove them,

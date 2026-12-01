@@ -82,7 +82,21 @@ class RelayRulesTest {
         "Total Avail.bal INR 61,204.35.Dial 1930 to report cyber fraud - Canara Bank"
     private val TRANSACTIONS = listOf(UPI_DEBIT, UPI_CREDIT, UPI_PAID, NEFT_SALARY, DEBIT_NO_PAYEE)
 
+    private val DCB_DEBIT = "INR 1031.00 debited DCB a/c 1123; to SWIGGY INSTAMART; UPI 617400000072. " +
+        "Not you? Call 04068157777 or SMS BLOCKUPI 9821878789. Bal INR 84230.15"
+    private val DCB_CREDIT = "INR 625.00 credited to your DCB Bank a/c 1123 from UPI ID anandkumar105@oksbi. " +
+        "UPI ref. 621700000095. Available balance INR 92415.60."
+    private val DCB_MANDATE =
+        "Your DCB Bank account was debited with Rs. 99.00 on 16-Jun-2026 for Google Play. 653300000008."
+    private val DCB_TRANSACTIONS = listOf(DCB_DEBIT, DCB_CREDIT, DCB_MANDATE)
+
     private val NOT_TRANSACTIONS = listOf(
+        "UPI biometric authentication enabled for DCB Bank a/c **1123. You may make PIN-less UPI " +
+            "payments. Not you? Pls call 040-68157777 or SMS BLOCKUPI to 9821878789.",
+        "Dear customer, you have initiated adding DCB Bank account in okicici UPI app. Not you? " +
+            "Please contact Customer Care 040-68157777.",
+        "Earn attractive interest rate up to 7.75% p.a. on DCB Fixed Deposit. Give DCB Bank a " +
+            "missed call on 7097299672. T&C apply.",
         "SECURITY ALERT: You have logged in to Net Banking on 01.07.26 09:15:22. If not you, " +
             "to lock IB services, SMS LOCKIBU <USERID> to 7799735705. -Canara Bank",
         "MB Passcode reset successful @Canara ai1 on 12-08-2026 at 18:40:11. If not you, " +
@@ -146,6 +160,30 @@ class RelayRulesTest {
         }
         val upi = RelayRules.redact(UPI_DEBIT)
         assertTrue(upi.contains("INR 1,031.00") && upi.contains("Amazon India") && upi.contains("617400000072"))
+    }
+
+    @Test fun `DCB alerts leave the phone without balance or account digits`() {
+        // The same strings backend parser.redact produces from these samples.
+        assertEquals(
+            "INR 1031.00 debited DCB a/c ****; to SWIGGY INSTAMART; UPI 617400000072. " +
+                "Not you? Call 04068157777 or SMS BLOCKUPI 9821878789 Bal ****",
+            RelayRules.redact(DCB_DEBIT))
+        assertEquals(
+            "INR 625.00 credited to your DCB Bank a/c **** from UPI ID anandkumar105@oksbi. " +
+                "UPI ref. 621700000095. Bal ****.",
+            RelayRules.redact(DCB_CREDIT))
+        for (message in DCB_TRANSACTIONS) {
+            assertTrue(message, RelayRules.mayLeavePhone(message))
+            val redacted = RelayRules.redact(message)
+            assertEquals(redacted, RelayRules.redact(redacted))
+            assertTrue(RelayRules.mayLeavePhone(redacted))
+        }
+    }
+
+    @Test fun `DCB's SMS headers match what pairing sets`() {
+        val senders = RelayRules.splitList("DCBANK,DCBBNK")
+        for (id in listOf("AD-DCBANK-T", "VD-DCBANK-S", "JM-DCBBNK-S")) assertTrue(id, RelayRules.isBankSender(id, senders))
+        assertFalse(RelayRules.isBankSender("AD-CANBNK-S", senders))
     }
 
     @Test fun `other balance wordings are caught too`() {

@@ -1,4 +1,4 @@
-"""Parse Canara Bank transaction alerts.
+"""Parse bank transaction alerts: Canara Bank, and DCB Bank.
 
 Canara wording varies by channel (UPI, NEFT, IMPS, ATM) and has changed over the
 years, so parsing is template-based: each template is a named-group regex tried in
@@ -29,6 +29,8 @@ ACCOUNT = r"(?:a/c|acct|account)\s*(?:no\.?\s*)?(?P<account>[Xx\*]*\d{3,6}|[Xx\*
 # (XXX***) is what redact() leaves behind.
 MASKED_ACCOUNT = r"(?P<account>[Xx\*]+\d{3,6}|[Xx\*]{4,})"
 UPI_REF = r"(?P<ref>\d{6,})"
+# DCB writes the last four digits bare ("a/c 1123"); redact() turns them to ****.
+DCB_ACCOUNT = r"(?P<account>[Xx\*]*\d{3,6}|\*{3,6})"
 
 SKIP_PATTERNS = [
     re.compile(p, re.IGNORECASE)
@@ -105,6 +107,39 @@ TEMPLATES = [
             re.IGNORECASE,
         ),
     ),
+    # DCB Bank, written against real messages from December 2026. Its two UPI
+    # alerts carry no date, so the day the phone received them is used.
+    # "INR 1031.00 debited DCB a/c 1123; to SWIGGY INSTAMART; UPI 617400000072.
+    #  Not you? Call 04068157777 or SMS BLOCKUPI 9821878789. Bal INR 84230.15"
+    (
+        "dcb_upi_debit",
+        re.compile(
+            rf"{AMOUNT}\s+(?P<direction>debited)\s+DCB\s+a/c\s+{DCB_ACCOUNT}\s*;"
+            rf"\s*to\s+(?P<counterparty>[^;]+?)\s*;\s*UPI\s+{UPI_REF}",
+            re.IGNORECASE,
+        ),
+    ),
+    # "INR 625.00 credited to your DCB Bank a/c 1123 from UPI ID anandkumar105@oksbi.
+    #  UPI ref. 621700000095. Available balance INR 92415.60."
+    (
+        "dcb_upi_credit",
+        re.compile(
+            rf"{AMOUNT}\s+(?P<direction>credited)\s+to\s+your\s+DCB\s+Bank\s+a/c\s+{DCB_ACCOUNT}"
+            rf"\s+from\s+UPI\s+ID\s+(?P<counterparty>\S+?)\.?\s+UPI\s+ref\.?\s*{UPI_REF}",
+            re.IGNORECASE,
+        ),
+    ),
+    # A scheduled (mandate) payment. Its "will be debited" notice two days before
+    # is skipped above.
+    # "Your DCB Bank account was debited with Rs. 99.00 on 16-Jun-2026 for Google Play. 653300000008."
+    (
+        "dcb_mandate",
+        re.compile(
+            rf"Your\s+DCB\s+Bank\s+account\s+was\s+(?P<direction>debited)\s+with\s+{AMOUNT}"
+            rf"\s+on\s+{DATE}\s+for\s+(?P<counterparty>.+?)\s*\.\s*{UPI_REF}",
+            re.IGNORECASE,
+        ),
+    ),
 ]
 
 # Permissive fallback: any amount + a direction keyword somewhere in the text.
@@ -129,6 +164,8 @@ REDACT_BALANCE_RE = re.compile(
     re.IGNORECASE,
 )
 REDACT_ACCOUNT_RE = re.compile(r"(?<![A-Za-z0-9*])([Xx*]{2,})(\d{3,6})(?!\d)")
+# Digits written with no mask at all, as DCB does: "a/c 1123".
+REDACT_BARE_ACCOUNT_RE = re.compile(r"(?<![A-Za-z])(a/c\s+(?:no\.?\s*)?)(\d{3,6})(?!\d)", re.IGNORECASE)
 REF_RE = re.compile(r"(?:UPI\s*|IMPS\s*|NEFT\s*)?\bref(?:erence)?\s*(?:no|num|number)?\.?\s*:?\s*(?P<ref>\w{6,22})", re.IGNORECASE)
 VPA_RE = re.compile(r"\b(?P<vpa>[\w.\-]{2,}@[A-Za-z]\w{1,15})\b")
 ATM_RE = re.compile(r"\bat\s+(?P<atm>[A-Z][\w &.\-]{2,40}?ATM)\b", re.IGNORECASE)
@@ -173,6 +210,7 @@ def redact(text: str) -> str:
     """
     text = REDACT_BALANCE_RE.sub(" Bal ****", text)
     text = REDACT_ACCOUNT_RE.sub(lambda m: m.group(1) + "*" * len(m.group(2)), text)
+    text = REDACT_BARE_ACCOUNT_RE.sub(lambda m: m.group(1) + "*" * len(m.group(2)), text)
     return normalize(text)
 
 
@@ -305,7 +343,7 @@ def parse_message(text: str, fallback_date: Optional[str] = None) -> Optional[Pa
         counterparty = (clean_name(groups["counterparty"]) if groups.get("counterparty")
                         else extract_counterparty(text, groups.get("towards")))
         return ParsedTxn(
-            txn_date=parse_date(groups["date"]) or fallback_date,
+            txn_date=(parse_date(groups["date"]) if groups.get("date") else None) or fallback_date,
             amount=parse_amount(groups["amount"]),
             direction=DIRECTION_MAP[groups["direction"].lower()],
             counterparty=counterparty,
