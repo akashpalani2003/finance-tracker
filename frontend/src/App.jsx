@@ -8,6 +8,7 @@ import Recurring from "./components/Recurring.jsx";
 import YuLife from "./components/YuLife.jsx";
 import Splitwise from "./components/Splitwise.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import SplitModal from "./components/SplitModal.jsx";
 
 export default function App() {
   const [month, setMonth] = useState(currentMonth());
@@ -21,6 +22,7 @@ export default function App() {
   const [ledger, setLedger] = useState(null);   // what has moved the Splitwise position
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState(null);   // the row being corrected
+  const [splitting, setSplitting] = useState(null); // the row being split in Splitwise
   const [toast, setToast] = useState(null);
   const [pending, setPending] = useState([]);
   const [offline, setOffline] = useState(null);   // { snapshotAt } when unreachable
@@ -747,6 +749,19 @@ export default function App() {
         />
       )}
 
+      {splitting && (
+        <SplitModal
+          txn={splitting}
+          onClose={() => setSplitting(null)}
+          onDone={({ group }) => {
+            setSplitting(null);
+            showToast("ok", `Added to ${group} in Splitwise`);
+            refresh();
+            readSplitwiseFromApp();
+          }}
+        />
+      )}
+
       <ErrorBoundary key={tab}>
       {tab === "transactions" && (
         <>
@@ -757,6 +772,7 @@ export default function App() {
             onUpdate={updateTxn}
             onAcceptAll={acceptAll}
             onEdit={startEdit}
+            onSplit={ledger?.sync?.configured ? setSplitting : undefined}
             onDelete={deleteTxn}
             onDiscardPending={discardPending}
           />

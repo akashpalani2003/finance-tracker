@@ -1650,6 +1650,29 @@ def instrument_suggestions(conn: sqlite3.Connection, limit: int = 60) -> List[Di
 REFETCHED_SOURCES = ("splitwise",)
 
 
+def link_to_splitwise(conn: sqlite3.Connection, txn_id: int, fields: Dict[str, Any]) -> None:
+    """Turn a row into the import of an expense just posted to the group app.
+
+    source and dedupe_hash aren't updatable fields — nothing else should ever
+    change them — so this is its own statement. After it, the row is
+    indistinguishable from one splitwise_sync imported: the next sync finds it
+    by its hash and updates it rather than creating a duplicate.
+
+    Splitting is the decision about the payment, so a held row is accepted.
+    Merchant, category and ref stay; the ref keeps the cross-source guard
+    blocking a resent bank SMS.
+    """
+    conn.execute(
+        """UPDATE transactions
+              SET source = 'splitwise', dedupe_hash = ?, raw_text = ?, txn_date = ?,
+                  amount = ?, own_share = ?, note = ?, needs_review = 0
+            WHERE id = ?""",
+        (fields["dedupe_hash"], fields["raw_text"], fields["txn_date"], fields["amount"],
+         fields["own_share"], fields["note"], txn_id),
+    )
+    conn.commit()
+
+
 def delete_transaction(conn: sqlite3.Connection, txn_id: int) -> bool:
     """Remove a transaction. Manual entry means typos, so this is a normal action.
 

@@ -1132,6 +1132,25 @@ Refetching costs nothing: each expense is recognised by its id, so the same one
 arriving a hundred times is still one row. That's what lets the schedule be a
 plain "is a run owed?" check with no queue and no cursor to lose.
 
+### Splitting a payment from here
+
+The one exception to "pull only". Any debit that isn't split yet (a bank SMS
+still waiting for ✓, an accepted row, or one you typed) has a **split** link
+under its amount. It opens a small version of the app's *add expense* form:
+description, the group's people, and *equally*, *exact amounts* or *by shares*.
+You're always the payer, because it's money that left your account.
+
+**Add to Splitwise** posts the expense to the app, where your friends get the
+usual notification. The same row then *becomes* that expense's import: it's
+accepted, "your share" comes from the app's own figure, and it carries the
+expense's id. So tonight's import finds it and creates nothing, and if a friend
+later changes the split in the app, the row follows like any imported one. Your
+merchant, category and note stay. With no note, the description becomes the note.
+
+If the app refuses (say, exact amounts that don't add up), the row is left
+untouched. To undo a split, delete the expense in the app. The next import
+flags the row as removed, and you can ✕ it or re-type it.
+
 ### What each expense becomes
 
 | In the app | Recorded here | Which means |

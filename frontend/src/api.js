@@ -116,6 +116,14 @@ export const refreshSplitwiseFromApp = () => send("/splitwise/refresh", "POST", 
 
 export const confirmTransactions = (ids) => send("/transactions/confirm", "POST", { ids });
 
+// The Split window's groups and people. Read live from the group app, so it gets
+// the slow timeout; never part of refresh(), and deliberately not cached offline.
+export const getSplitwiseGroups = () => request("/splitwise/groups", { timeoutMs: SLOW_TIMEOUT_MS });
+
+// Adds the payment to the group app as a split you paid; the row becomes that expense.
+export const splitTransaction = (id, body) =>
+  send(`/transactions/${id}/split`, "POST", body, SLOW_TIMEOUT_MS);
+
 export const setInvestmentValue = (body) => send("/investments/value", "POST", body);
 
 // Fund prices: the server walks every mutual fund's price history, so it gets the
