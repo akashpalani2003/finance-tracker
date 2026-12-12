@@ -23,6 +23,9 @@ CLIENT = PROJECT_ROOT / "frontend" / "src" / "api.js"
 # Reads deliberately kept off the network-first cache, with the reason.
 NEVER_CACHED = {
     "/api/export.csv",   # a file download; a stale copy would be worse than none
+    # Only the Split window reads it, and splitting needs the app reachable anyway;
+    # a cached member list offline would open a window whose Save can't work.
+    "/api/splitwise/groups",
 }
 
 

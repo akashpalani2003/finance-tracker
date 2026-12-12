@@ -756,6 +756,58 @@ def refresh_splitwise():
         conn.close()
 
 
+@app.get("/api/splitwise/groups")
+def get_splitwise_groups():
+    """Who a payment can be split with: the Split window's group and people."""
+    if not config.splitwise_api_url() or not config.splitwise_user():
+        raise HTTPException(503, "No Splitwise app is configured")
+    try:
+        return splitwise_sync.groups_for_split()
+    except LookupError as exc:
+        raise HTTPException(502, str(exc))
+    except Exception as exc:                          # noqa: BLE001 — see refresh_splitwise
+        raise HTTPException(502, f"Could not reach the Splitwise app: {exc}")
+
+
+class SplitPerson(BaseModel):
+    user_id: int
+    amount: Optional[float] = None
+    units: Optional[float] = None
+
+
+class SplitBody(BaseModel):
+    group_id: int
+    split_type: str = "EQUAL"
+    description: Optional[str] = None
+    people: List[SplitPerson]
+
+
+@app.post("/api/transactions/{txn_id}/split")
+def split_transaction(txn_id: int, body: SplitBody):
+    """Add this payment to the Splitwise app as a split you paid, and make the
+    row that expense — so the nightly import updates it instead of duplicating it."""
+    if not config.splitwise_api_url() or not config.splitwise_user():
+        raise HTTPException(503, "No Splitwise app is configured")
+    conn = db.get_conn()
+    try:
+        return splitwise_sync.create_split(conn, txn_id, {
+            "group_id": body.group_id,
+            "split_type": body.split_type,
+            "description": body.description,
+            "people": [p.model_dump() for p in body.people],
+        })
+    except KeyError:
+        raise HTTPException(404, "transaction not found")
+    except (splitwise_sync.SplitRefused, splitwise_sync.AppRejected) as exc:
+        raise HTTPException(400, str(exc))
+    except LookupError as exc:
+        raise HTTPException(502, str(exc))
+    except Exception as exc:                          # noqa: BLE001 — see refresh_splitwise
+        raise HTTPException(502, f"Could not reach the Splitwise app: {exc}")
+    finally:
+        conn.close()
+
+
 @app.post("/api/splitwise/sync")
 def sync_splitwise():
     """Import splits from the group app now, rather than waiting for the poll.

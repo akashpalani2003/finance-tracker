@@ -74,6 +74,35 @@ def fetch(base: str, path: str) -> Any:
     return response.json()
 
 
+class AppRejected(ValueError):
+    """The app answered, and said no: its message is meant for the user."""
+
+
+def _flatten_errors(payload: Any) -> str:
+    """DRF's error shapes ({"field": ["msg"]}, ["msg"], "msg") as one sentence."""
+    if isinstance(payload, dict):
+        return "; ".join(_flatten_errors(v) for v in payload.values())
+    if isinstance(payload, list):
+        return "; ".join(_flatten_errors(v) for v in payload)
+    return str(payload)
+
+
+def post(base: str, path: str, body: Dict[str, Any]) -> Any:
+    """One POST against the app's API. A 4xx is the app refusing the input, so
+    its message travels to the user as AppRejected; anything else raises."""
+    import requests
+
+    response = requests.post(base + path, json=body, timeout=TIMEOUT)
+    if 400 <= response.status_code < 500:
+        try:
+            detail = _flatten_errors(response.json())
+        except ValueError:
+            detail = response.text[:200]
+        raise AppRejected(detail or f"The Splitwise app refused it ({response.status_code})")
+    response.raise_for_status()
+    return response.json()
+
+
 def resolve_user(users: Sequence[Dict[str, Any]], who: Any) -> Optional[int]:
     """Which user in the app is "you".
 
@@ -671,6 +700,213 @@ def _flag_removed(conn, seen: set, me: int, result: Dict[str, Any]) -> None:
             "note": db.with_status([db.REMOVED_LABEL], note),
         })
         result["removed"] += 1
+
+
+# --- splitting a payment from the tracker -----------------------------------
+#
+# The other direction from everything above: a payment the tracker already has
+# (usually a bank SMS) is posted to the app as a new expense, paid by the user.
+# The tracker row then *becomes* that expense — source, dedupe_hash and raw_text
+# rewritten exactly as if the sync had imported it — so the next sync finds a
+# row for it and runs the ordinary `_update` path instead of creating a second
+# one. Edits a friend makes in the app afterwards flow in like any import's.
+
+SPLIT_TYPES = ("EQUAL", "EXACT", "SHARES")
+
+
+class SplitRefused(ValueError):
+    """The row or the split asked for can't be sent; the message says why."""
+
+
+def _fetcher_or_default(fetcher):
+    if fetcher is not None:
+        return fetcher
+    base = config.splitwise_api_url()
+    if not base:
+        raise LookupError("No Splitwise app is configured")
+    return lambda path: fetch(base, path)             # noqa: E731
+
+
+def groups_for_split(fetcher: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+    """The groups a payment could be split in, with who is in each.
+
+    Same eligibility as the import — a group in another currency is left out,
+    because a split posted there would come back as an import this tracker skips.
+    Only ids and names leave here: the app's user records carry phone numbers.
+    """
+    fetcher = _fetcher_or_default(fetcher)
+    me = resolve_user(fetcher("/users/"), config.splitwise_user())
+    if me is None:
+        raise LookupError(f"No user matching {config.splitwise_user()!r} in the app")
+    groups = fetcher("/groups/") or []
+    wanted = eligible_group_ids(groups, me, config.splitwise_currency())
+    return {
+        "me": me,
+        "groups": [
+            {
+                "id": g.get("id"),
+                "name": g.get("name"),
+                "currency": g.get("currency"),
+                "members": [{"id": m.get("id"), "name": m.get("name") or m.get("username")}
+                            for m in (g.get("members") or [])],
+            }
+            for g in groups if g.get("id") in wanted
+        ],
+    }
+
+
+def splittable(row: Dict[str, Any]) -> Optional[str]:
+    """Why this row can't be split, or None if it can.
+
+    Mirrored by `canSplit` in Transactions.jsx; this is the one that decides.
+    """
+    if row.get("direction") != "debit":
+        return "Only money you paid out can be split"
+    if row.get("source") == "splitwise":
+        return "This is already in the Splitwise app"
+    if row.get("own_share") is not None:
+        return "This payment is already split"
+    if row.get("superseded_by") is not None:
+        return "This row has been replaced"
+    if not row.get("amount") or float(row["amount"]) <= 0:
+        return "There's no amount to split"
+    if not row.get("txn_date"):
+        return "This row has no date"
+    return None
+
+
+def _app_category(tracker_category: Optional[str]) -> str:
+    for app_category, ours in config.splitwise_category_map().items():
+        if ours and ours == tracker_category:
+            return app_category
+    return "OTHER"
+
+
+def build_expense(row: Dict[str, Any], me: int, group: Dict[str, Any],
+                  body: Dict[str, Any]) -> Dict[str, Any]:
+    """The app's expense payload for this payment, or SplitRefused.
+
+    Checked here as well as in the app so a mistake is explained in the
+    tracker's words rather than as a DRF field error.
+    """
+    split_type = str(body.get("split_type") or "EQUAL").upper()
+    if split_type not in SPLIT_TYPES:
+        raise SplitRefused(f"Unknown way to split: {split_type}")
+    amount = round(float(row["amount"]), 2)
+    member_ids = {m.get("id") for m in group.get("members") or []}
+
+    people = body.get("people") or []
+    seen, shares = set(), []
+    for person in people:
+        try:
+            user_id = int(person.get("user_id"))
+        except (TypeError, ValueError):
+            raise SplitRefused("Someone in the split couldn't be read")
+        if user_id not in member_ids:
+            raise SplitRefused("Someone in the split isn't in that group")
+        if user_id in seen:
+            continue
+        seen.add(user_id)
+        share: Dict[str, Any] = {"user_id": user_id}
+        if split_type == "EXACT":
+            try:
+                share["amount_owed"] = round(float(person.get("amount")), 2)
+            except (TypeError, ValueError):
+                raise SplitRefused("Every person needs an amount")
+            if share["amount_owed"] < 0:
+                raise SplitRefused("An amount can't be below zero")
+        elif split_type == "SHARES":
+            try:
+                share["share_units"] = float(person.get("units"))
+            except (TypeError, ValueError):
+                raise SplitRefused("Every person needs a number of shares")
+            if share["share_units"] <= 0:
+                raise SplitRefused("Shares must be above zero")
+        shares.append(share)
+
+    if not any(s["user_id"] != me for s in shares):
+        raise SplitRefused("Pick at least one other person to split with")
+    if split_type == "EXACT":
+        total = round(sum(s["amount_owed"] for s in shares), 2)
+        if abs(total - amount) > 0.005:
+            raise SplitRefused(f"The amounts add up to {total:.2f}, not {amount:.2f}")
+
+    description = (str(body.get("description") or "").strip()
+                   or row.get("counterparty") or "Payment")[:200]
+    return {
+        "group_id": group["id"],
+        "description": description,
+        "amount": f"{amount:.2f}",
+        "category": _app_category(row.get("category")),
+        "split_type": split_type,
+        "date": row["txn_date"],
+        "payers": [{"user_id": me, "amount_paid": f"{amount:.2f}"}],
+        "shares": shares,
+        "created_by_id": me,
+        # Who made the change: the app notifies everyone involved except them.
+        "actor_id": me,
+    }
+
+
+def create_split(conn, txn_id: int, body: Dict[str, Any],
+                 fetcher: Optional[Callable[[str], Any]] = None,
+                 poster: Optional[Callable[[str, Dict[str, Any]], Any]] = None) -> Dict[str, Any]:
+    """Post this payment to the app as a split, then turn the row into it.
+
+    Raises KeyError (no such row), SplitRefused (the row or split isn't valid),
+    AppRejected (the app said no), LookupError (not configured / user unknown),
+    or whatever the network raises. Only after the app has accepted the expense
+    is the row touched, so every failure leaves it exactly as it was.
+
+    If the app saves and the rewrite below then fails, nothing is lost: the
+    nightly import creates the row anyway and `duplicate_of` flags it against
+    this one.
+    """
+    stored = conn.execute("SELECT * FROM transactions WHERE id = ?", (txn_id,)).fetchone()
+    if stored is None:
+        raise KeyError(txn_id)
+    stored = dict(stored)
+    reason = splittable(stored)
+    if reason:
+        raise SplitRefused(reason)
+
+    fetcher = _fetcher_or_default(fetcher)
+    if poster is None:
+        base = config.splitwise_api_url()
+        poster = lambda path, payload: post(base, path, payload)   # noqa: E731
+
+    options = groups_for_split(fetcher)
+    me = options["me"]
+    try:
+        group_id = int(body.get("group_id"))
+    except (TypeError, ValueError):
+        raise SplitRefused("Pick a group")
+    group = next((g for g in options["groups"] if g["id"] == group_id), None)
+    if group is None:
+        raise SplitRefused("That group isn't one you can split in")
+
+    reply = poster("/expenses/", build_expense(stored, me, group, body))
+    mapped = map_expense(reply or {}, me)
+    if mapped is None or not (reply or {}).get("id"):
+        # Saved in the app but unreadable here: leave the row alone and let the
+        # nightly import bring it in (flagged against this row as a duplicate).
+        raise AppRejected("The Splitwise app saved it but its reply couldn't be read; "
+                          "it will arrive with the next sync")
+
+    # A note he wrote stays his. With none, the app's description becomes the
+    # note — the same one an import would write, so it follows edits in the app.
+    labels, written = db.split_status(stored.get("note"))
+    note = stored.get("note") if written else db.with_status(labels, mapped.get("note"))
+    db.link_to_splitwise(conn, txn_id, {
+        "dedupe_hash": mapped["key"],
+        "raw_text": json.dumps(reply, ensure_ascii=False),
+        "txn_date": mapped["txn_date"],
+        "amount": mapped["amount"],
+        "own_share": mapped["own_share"],
+        "note": db.without_duplicate_label(note),
+    })
+    row = conn.execute("SELECT * FROM transactions WHERE id = ?", (txn_id,)).fetchone()
+    return {"transaction": dict(row), "expense_id": reply.get("id"), "group": group["name"]}
 
 
 # --- the sync ---------------------------------------------------------------

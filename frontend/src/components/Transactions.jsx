@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatDay, formatINR } from "../format.js";
 import CategoryField from "./CategoryField.jsx";
+import { canSplit } from "./SplitModal.jsx";
 
 // Sources that aren't the user's own typing. Rendered as a quiet provenance
 // pill so a row's origin is visible without implying anything is wrong with it.
@@ -75,6 +76,7 @@ export default function Transactions({
   onUpdate,
   onAcceptAll,
   onEdit,
+  onSplit,
   onDelete,
   onDiscardPending,
 }) {
@@ -260,6 +262,20 @@ export default function Transactions({
                   <span className="share-line">
                     {t.own_share === 0 ? "settled up" : `your share ${formatINR(t.own_share)}`}
                   </span>
+                )}
+                {/* Straight into the group app as a split you paid. It sits where
+                    "your share" will appear once it's split; settlements and rows
+                    already split or imported from the app don't get one. */}
+                {onSplit && canSplit(t) && (
+                  <button
+                    type="button"
+                    className="link-btn split-link"
+                    onClick={() => onSplit(t)}
+                    aria-label={`Split ${t.counterparty ?? "transaction"} in Splitwise`}
+                    title="Split this payment in Splitwise"
+                  >
+                    split
+                  </button>
                 )}
                 {/* −₹21,600 otherwise looks like money that left the account. */}
                 {t.account === "external" && (
