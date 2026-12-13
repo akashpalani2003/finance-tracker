@@ -14,6 +14,8 @@ from backend.config import (
     unit_categories,
     at_source_categories,
     pinned_merchants,
+    receivable_categories,
+    receivable_since,
     settlement_categories,
     yulife_categories,
 )
@@ -651,6 +653,64 @@ def _investment_predicate() -> tuple:
     return f"COALESCE(category, '') IN ({placeholders})", list(cats)
 
 
+def _receivable_predicate() -> tuple:
+    """SQL fragment + params matching money lent or owed back to you.
+
+    Shaped like _investment_predicate and OR'd into the same exclusion, so every
+    spending figure leaves these out by the one rule. Rows before
+    `receivable_since` don't match: they stay ordinary spending.
+    """
+    cats = receivable_categories()
+    if not cats:
+        return "0", []
+    placeholders = ", ".join("?" * len(cats))
+    since = receivable_since()
+    if since:
+        return (f"(COALESCE(category, '') IN ({placeholders}) AND txn_date >= ?)",
+                list(cats) + [since])
+    return f"COALESCE(category, '') IN ({placeholders})", list(cats)
+
+
+# A receivable row's effect on what you're owed: a debit lends, a credit repays.
+# The full amount, not the share: it's what left (or came back to) the account.
+RECEIVABLE_DELTA = "CASE WHEN direction = 'debit' THEN amount ELSE -amount END"
+
+
+def current_receivable(conn: sqlite3.Connection, as_of: Optional[str] = None) -> float:
+    """How much you should get back: lent and paid-on-behalf, less repayments.
+
+    `as_of` (yyyy-mm-dd, inclusive) is for the net-worth series, so a sampled
+    point and the card agree on the same day.
+    """
+    is_receivable, params = _receivable_predicate()
+    clause = ""
+    if as_of:
+        clause = " AND txn_date <= ?"
+        params = params + [as_of]
+    row = conn.execute(
+        f"""SELECT COALESCE(SUM({RECEIVABLE_DELTA}), 0) AS total FROM transactions
+             WHERE superseded_by IS NULL AND needs_review = 0
+               AND {is_receivable}{clause}""",
+        params,
+    ).fetchone()
+    return round(row["total"], 2)
+
+
+def receivable_ledger(conn: sqlite3.Connection) -> Dict[str, Any]:
+    """Every lend, paid-on-behalf and repayment that counts, newest first —
+    what the To get back card opens."""
+    is_receivable, params = _receivable_predicate()
+    rows = [dict(r) for r in conn.execute(
+        f"""SELECT id, txn_date, direction, amount, counterparty, category, note
+              FROM transactions
+             WHERE superseded_by IS NULL AND needs_review = 0 AND {is_receivable}
+             ORDER BY txn_date DESC, id DESC""",
+        params,
+    ).fetchall()]
+    return {"rows": rows, "total": current_receivable(conn),
+            "since": receivable_since(), "categories": receivable_categories()}
+
+
 def checkpoint_at(conn: sqlite3.Connection, as_of: Optional[str] = None,
                   account: str = BANK) -> Optional[Dict[str, Any]]:
     """The balance anchor in force on a date — the newest one dated at or before
@@ -955,8 +1015,14 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
     def q(sql, params=()):
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
-    is_investment, inv_params = _investment_predicate()
-    not_investment = f"NOT ({is_investment})"
+    is_investment, investment_params = _investment_predicate()
+    is_receivable, receivable_params = _receivable_predicate()
+    # Money moved rather than spent — into an investment, or lent / paid on
+    # someone's behalf — is left out of every spending figure by this one rule.
+    # The name stays `not_investment` because that's what most of the queries
+    # below were written against; `inv_params` carries both lists' params.
+    not_investment = f"NOT ({is_investment} OR {is_receivable})"
+    inv_params = investment_params + receivable_params
     live = "superseded_by IS NULL AND needs_review = 0"
     # The monthly cards are about money that actually passed through an account.
     # An employer's PF contribution grows the corpus but was never part of the
@@ -983,14 +1049,33 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
         f"""SELECT COALESCE(SUM({placed}), 0) AS total
             FROM transactions
             WHERE substr(txn_date, 1, 7) = ? AND {handled} AND {is_investment}""",
-        [month] + inv_params,
+        [month] + investment_params,
     ).fetchone()["total"]
+
+    # Lent out (or paid on someone's behalf) this month, net of repayments.
+    lent = conn.execute(
+        f"""SELECT COALESCE(SUM({RECEIVABLE_DELTA}), 0) AS total
+            FROM transactions
+            WHERE substr(txn_date, 1, 7) = ? AND {handled} AND {is_receivable}""",
+        [month] + receivable_params,
+    ).fetchone()["total"]
+    monthly_lent = {
+        r["month"]: r["total"]
+        for r in conn.execute(
+            f"""SELECT substr(txn_date, 1, 7) AS month,
+                       COALESCE(SUM({RECEIVABLE_DELTA}), 0) AS total
+                FROM transactions
+                WHERE txn_date IS NOT NULL AND {handled} AND {is_receivable}
+                GROUP BY substr(txn_date, 1, 7)""",
+            receivable_params,
+        ).fetchall()
+    }
 
     # Redemptions (investment credits) net off, so this is money currently placed.
     total_invested = conn.execute(
         f"""SELECT COALESCE(SUM({placed}), 0) AS total
             FROM transactions WHERE {live} AND {is_investment}""",
-        inv_params,
+        investment_params,
     ).fetchone()["total"]
 
     categories = q(
@@ -1029,11 +1114,12 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
                 FROM transactions
                 WHERE txn_date IS NOT NULL AND {handled} AND {is_investment}
                 GROUP BY substr(txn_date, 1, 7)""",
-            inv_params,
+            investment_params,
         )
     }
     for row in monthly:
         row["investment"] = monthly_investment.get(row["month"], 0)
+        row["lent"] = monthly_lent.get(row["month"], 0)
         # Counts investing as money kept, unlike the Net card which treats it as
         # money that left the account. The chart is labelled to say so.
         row["savings_rate"] = (
@@ -1063,6 +1149,7 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
     checkpoint = latest_checkpoint(conn)
     splitwise = current_splitwise(conn)
     splitwise_checkpoint = latest_splitwise(conn)
+    to_get_back = current_receivable(conn)
     yulife = current_balance(conn, YULIFE)
     yulife_checkpoint = latest_checkpoint(conn, YULIFE)
 
@@ -1071,7 +1158,8 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
             "income": income,
             "expense": expense,
             "investment": investment,
-            "net": income - expense - investment,
+            "lent": lent,
+            "net": income - expense - investment - lent,
         },
         "balance": balance,
         "balance_set_at": checkpoint["created_at"] if checkpoint else None,
@@ -1080,7 +1168,12 @@ def stats(conn: sqlite3.Connection, month: str) -> Dict[str, Any]:
         # Spendable position. None while the bank balance is unanchored — showing
         # just the Splitwise figure there would read as a bank balance and mislead.
         # Investments are excluded: that money isn't spendable today.
-        "net_balance": None if balance is None else balance + splitwise,
+        # Money lent or owed back is still yours, so it counts here too.
+        "net_balance": None if balance is None else balance + splitwise + to_get_back,
+        "to_get_back": to_get_back,
+        "receivables": receivable_ledger(conn),
+        "receivable_categories": receivable_categories(),
+        "receivable_since": receivable_since(),
         "total_invested": total_invested,
         "investments": investment_breakdown(conn),
         # YuLife money is real rupees in a different pot: it counts toward Income
@@ -1181,7 +1274,8 @@ def _sample_dates(months: List[str]) -> List[str]:
 
 def _net_worth_series(conn: sqlite3.Connection, _monthly: List[Dict[str, Any]],
                       balance: Optional[float]) -> List[Dict[str, Any]]:
-    """Everything you own, sampled four times a month: bank + Splitwise + investments.
+    """Everything you own, sampled four times a month: bank + Splitwise +
+    investments + money owed back to you.
 
     Empty until the bank balance has been anchored, for the same reason the
     balance line is: before that the bank figure is genuinely unknowable, and a
@@ -1209,13 +1303,15 @@ def _net_worth_series(conn: sqlite3.Connection, _monthly: List[Dict[str, Any]],
         bank = balance_at(conn, sample, BANK) or 0.0
         splitwise = splitwise_position_at(conn, sample)
         investments = _investments_at(conn, sample)
+        receivables = current_receivable(conn, as_of=sample)
         series.append({
             "date": sample,
             "month": sample[:7],
             "bank": round(bank, 2),
             "splitwise": round(splitwise, 2),
             "investments": round(investments, 2),
-            "net_worth": round(bank + splitwise + investments, 2),
+            "receivables": round(receivables, 2),
+            "net_worth": round(bank + splitwise + investments + receivables, 2),
         })
     return series
 

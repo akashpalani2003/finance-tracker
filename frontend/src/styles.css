@@ -1011,12 +1011,13 @@ button:disabled {
 }
 
 /* ---------- balance & investment cards ---------- */
-.carry-cards {
-  grid-template-columns: repeat(4, 1fr);
-}
-
+/* One column per card, however many there are: the To get back and Lent out
+   cards only appear when receivable categories are configured. */
+.carry-cards,
 .month-cards {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
 
 .balance-card {
@@ -1073,6 +1074,7 @@ button:disabled {
 @media (max-width: 760px) {
   .carry-cards,
   .month-cards {
+    grid-auto-flow: row;
     grid-template-columns: 1fr;
   }
 
@@ -1599,4 +1601,62 @@ button:disabled {
     min-height: 44px;
     font-size: 16px;
   }
+}
+
+/* ---------- the To get back list ---------- */
+
+.receivable-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.receivable-rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.receivable-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.receivable-who {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.receivable-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.receivable-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.receivable-amount.credit {
+  color: var(--green);
+}
+
+.receivable-amount.debit {
+  color: var(--red);
+}
+
+.receivable-rows li.receivable-total {
+  border-bottom: none;
+  font-weight: 700;
+}
+
+.receivable-total span:first-child {
+  flex: 1;
 }

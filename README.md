@@ -357,6 +357,25 @@ next time; transactions already added from it are left exactly as they are.
 
 ---
 
+### Money you lent, or paid on someone's behalf
+
+Tag a payment **Lending** (money lent to a friend) or **Reimbursed** (a cab,
+a meal or a bill you paid that someone owes you back). It still leaves the bank
+balance, but it isn't spending. It's left out of Expenses, the category pie,
+top merchants and every chart, by the same rule that keeps investments out.
+
+- **To get back** (top row) adds up everything lent, less what's been paid back.
+  **see list** shows each entry. It counts toward **Net balance**, because it's
+  still your money.
+- **Lent out** (monthly row) is this month's lending, net of repayments, and
+  **Net** subtracts it, so the cards still explain where the month's money went.
+- When the money comes back, tag the **credit** with the same category. It
+  comes off To get back and isn't counted as income.
+
+Only rows dated on or after `"receivable_since"` count this way (for example
+`"2026-12-01"`). Earlier ones stay ordinary spending, so past months don't
+change. Change the categories with `"receivable_categories": [...]`.
+
 ## Use it on your phone
 
 The dashboard binds to `127.0.0.1`, so it isn't exposed to your home network. **Tailscale**

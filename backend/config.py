@@ -64,6 +64,16 @@ DEFAULT_INVESTMENT_CATEGORIES = [
     "Fixed Deposit",
 ]
 
+# Money that left the account but is still yours: lent to a friend, or paid on
+# someone's behalf and owed back. Like an investment it moves the balance and is
+# left out of every spending figure; unlike one, it adds up as "To get back".
+# A credit in the same category is the repayment. Only rows dated on or after
+# `receivable_since` count this way; earlier ones stay ordinary spending, so a
+# history kept before this existed doesn't suddenly change meaning.
+# Override in data/config.json: {"receivable_categories": [...],
+# "receivable_since": "2026-12-01"}
+DEFAULT_RECEIVABLE_CATEGORIES = ["Lending", "Reimbursed"]
+
 # Investment categories that hold countable units (shares, fund units), where the
 # add form asks for quantity and price per unit alongside the amount. Not PF, NPS
 # or a fixed deposit: those have no unit price to type. Override in
@@ -205,6 +215,8 @@ DEFAULT_CATEGORIES = [
     "Fixed Deposit",
     "YuLife",
     "Cash Withdrawal",
+    "Lending",
+    "Reimbursed",
     "Other",
 ]
 
@@ -235,6 +247,17 @@ def pinned_merchants():
 
 def investment_categories():
     return load_user_config().get("investment_categories", DEFAULT_INVESTMENT_CATEGORIES)
+
+
+def receivable_categories():
+    """Categories for money owed back to you (see DEFAULT_RECEIVABLE_CATEGORIES)."""
+    return load_user_config().get("receivable_categories", DEFAULT_RECEIVABLE_CATEGORIES)
+
+
+def receivable_since():
+    """First date (yyyy-mm-dd) a receivable category counts as owed; None = always."""
+    value = load_user_config().get("receivable_since")
+    return str(value) if value else None
 
 
 def yulife_categories():

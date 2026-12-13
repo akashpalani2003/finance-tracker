@@ -9,6 +9,7 @@ import YuLife from "./components/YuLife.jsx";
 import Splitwise from "./components/Splitwise.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import SplitModal from "./components/SplitModal.jsx";
+import ReceivablesModal from "./components/ReceivablesModal.jsx";
 
 export default function App() {
   const [month, setMonth] = useState(currentMonth());
@@ -23,6 +24,7 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState(null);   // the row being corrected
   const [splitting, setSplitting] = useState(null); // the row being split in Splitwise
+  const [showReceivables, setShowReceivables] = useState(false);
   const [toast, setToast] = useState(null);
   const [pending, setPending] = useState([]);
   const [offline, setOffline] = useState(null);   // { snapshotAt } when unreachable
@@ -488,6 +490,16 @@ export default function App() {
   const atSourceCats = new Set(stats?.at_source_categories ?? []);
   const settlementCats = new Set(stats?.settlement_categories ?? []);
   const isInvestment = (p) => investmentCats.has(p.category);
+  // Lent, or paid on someone's behalf: out of spending, counted as owed to you.
+  // Only from the start date, exactly as the server's _receivable_predicate.
+  const receivableCats = new Set(stats?.receivable_categories ?? []);
+  const receivableSince = stats?.receivable_since ?? null;
+  const isReceivable = (p) =>
+    receivableCats.has(p.category) && (!receivableSince || (p.txn_date ?? "") >= receivableSince);
+  const isMoved = (p) => isInvestment(p) || isReceivable(p);
+  // A debit lends, a credit is the repayment — by the full amount.
+  const receivableDelta = (rows) =>
+    rows.reduce((total, p) => total + (p.direction === "debit" ? p.amount : -p.amount), 0);
   const isYulife = (p) => yulifeCats.has(p.category);
   // Deducted at source: never passed through an account, so it stays out of the
   // monthly cards and the balance entirely — matching `handled` on the server.
@@ -502,8 +514,9 @@ export default function App() {
   const handledRows = pendingThisMonth.filter((p) => !isAtSource(p));
   const bankRows = handledRows.filter((p) => !isYulife(p));
 
-  const pendingIncome = sum(handledRows.filter((p) => p.direction === "credit" && !isInvestment(p)));
-  const pendingExpense = sum(handledRows.filter((p) => p.direction === "debit" && !isInvestment(p)));
+  const pendingIncome = sum(handledRows.filter((p) => p.direction === "credit" && !isMoved(p)));
+  const pendingExpense = sum(handledRows.filter((p) => p.direction === "debit" && !isMoved(p)));
+  const pendingLent = receivableDelta(handledRows.filter(isReceivable));
   const pendingInvestment = sum(handledRows.filter((p) => p.direction === "debit" && isInvestment(p)));
 
   // A balance moves by the full amount, split or not: a split changes who owes
@@ -524,7 +537,8 @@ export default function App() {
     income: serverSummary.income + pendingIncome,
     expense: serverSummary.expense + pendingExpense,
     investment: (serverSummary.investment ?? 0) + pendingInvestment,
-    net: serverSummary.net + pendingIncome - pendingExpense - pendingInvestment,
+    lent: (serverSummary.lent ?? 0) + pendingLent,
+    net: serverSummary.net + pendingIncome - pendingExpense - pendingInvestment - pendingLent,
   };
   const balance = stats?.balance == null ? null : stats.balance + pendingBankMovement;
   const yulifeBalance =
@@ -533,7 +547,12 @@ export default function App() {
   // Spendable position: what's in the bank, adjusted for what's owed either way.
   // Investments are excluded — that money isn't available today. So is YuLife:
   // real money, but not in the account.
-  const netBalance = balance == null ? null : balance + splitwise;
+  // Queued rows from any month still change what you're owed.
+  const toGetBack =
+    (stats?.to_get_back ?? 0) + receivableDelta(pending.filter((p) => !isAtSource(p) && isReceivable(p)));
+  const showReceivableCards = receivableCats.size > 0;
+  // Money lent or owed back is still yours, so it counts here too.
+  const netBalance = balance == null ? null : balance + splitwise + toGetBack;
   const pendingHint = pendingThisMonth.length
     ? `+${pendingThisMonth.length} pending`
     : null;
@@ -634,6 +653,16 @@ export default function App() {
             )}
           </div>
         </div>
+        {showReceivableCards && (
+          <div className="card">
+            <div className="card-label">To get back</div>
+            <div className="card-value credit">{formatINRWhole(toGetBack)}</div>
+            <div className="card-sub">lent and paid on others' behalf</div>
+            <button className="link-btn" onClick={() => setShowReceivables(true)}>
+              see list
+            </button>
+          </div>
+        )}
         <div className="card headline-card">
           <div className="card-label">Net balance</div>
           {netBalance == null ? (
@@ -643,7 +672,9 @@ export default function App() {
               {formatINRWhole(netBalance)}
             </div>
           )}
-          <div className="card-sub">bank + Splitwise</div>
+          <div className="card-sub">
+            {showReceivableCards ? "bank + Splitwise + to get back" : "bank + Splitwise"}
+          </div>
         </div>
         <div className="card">
           <div className="card-label">Total invested</div>
@@ -690,6 +721,13 @@ export default function App() {
           <div className="card-label">Investments</div>
           <div className="card-value invested">{formatINRWhole(summary.investment)}</div>
         </div>
+        {showReceivableCards && (
+          <div className="card">
+            <div className="card-label">Lent out</div>
+            <div className="card-value">{formatINRWhole(summary.lent)}</div>
+            <div className="card-sub">not counted as spending</div>
+          </div>
+        )}
       </section>
 
       <nav className="tabs">
@@ -746,6 +784,14 @@ export default function App() {
           onCreate={createTxn}
           editing={editing}
           onUpdate={updateTxn}
+        />
+      )}
+
+      {showReceivables && (
+        <ReceivablesModal
+          ledger={stats?.receivables}
+          total={toGetBack}
+          onClose={() => setShowReceivables(false)}
         />
       )}
 
