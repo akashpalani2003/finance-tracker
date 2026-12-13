@@ -87,7 +87,7 @@ def test_stats_shape(conn):
     db.insert_transaction(conn, make_txn("food", amount=250.0, category="Food & Dining"))
     s = db.stats(conn, "2026-07")
     assert s["summary"] == {"income": 50000.0, "expense": 250.0,
-                            "investment": 0, "net": 49750.0}
+                            "investment": 0, "lent": 0, "net": 49750.0}
     assert s["categories"][0]["category"] == "Food & Dining"
     assert s["monthly"][0]["month"] == "2026-07"
     assert s["months"] == ["2026-07"]
